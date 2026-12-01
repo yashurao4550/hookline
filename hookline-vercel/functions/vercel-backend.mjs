@@ -42,7 +42,12 @@ class Query {
     const table = `app.${ident(this.table)}`;
     try {
       const values = [];
-      const bind = value => { values.push(value); return `$${values.length}`; };
+       // node-postgres serializes JavaScript arrays as PostgreSQL array literals by default.
+       // Our persisted arrays live in JSONB columns, so send them as JSON text instead.
+       const bind = value => {
+         values.push(Array.isArray(value) ? JSON.stringify(value) : value);
+         return `$${values.length}`;
+       };
       let sql;
       if (this.op === 'insert' || this.op === 'insertIfAbsent') {
         const row = this.row;
