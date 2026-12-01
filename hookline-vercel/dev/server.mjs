@@ -16,11 +16,13 @@ const project = (row, cols) => (cols === '*' || !cols
 
 class Query {
   constructor(db, name, op, init = {}) {
-    this.db = db; this.name = name; this.op = op; this.filters = []; this.max = null; this.orderBy = null; this.cols = null;
+    this.db = db; this.name = name; this.op = op; this.filters = []; this.ranges = []; this.max = null; this.orderBy = null; this.cols = null;
     Object.assign(this, init);
   }
   select(cols) { this.cols = cols; return this; }
   eq(key, value) { this.filters.push([key, value]); return this; }
+  gte(key, value) { this.ranges.push([key, value]); return this; }
+  sum(column, groupBy = null) { this.sumColumn = column; this.groupBy = groupBy; return this; }
   order(col, { ascending = true } = {}) { this.orderBy = { col, ascending }; return this; }
   limit(n) { this.max = n; return this; }
   then(ok, bad) { return Promise.resolve(this.run()).then(ok, bad); }
@@ -36,7 +38,15 @@ class Query {
       table.push(copy);
       return { data: this.cols ? [project(copy, this.cols)] : [], error: null };
     }
-    let rows = table.filter(row => this.filters.every(([key, value]) => row[key] === value));
+    let rows = table.filter(row => this.filters.every(([key, value]) => row[key] === value)
+      && this.ranges.every(([key, value]) => String(row[key]) >= String(value)));
+    if (this.sumColumn) {
+      if (!this.groupBy) return { data: [{ total: rows.reduce((sum, row) => sum + (Number(row[this.sumColumn]) || 0), 0) }], error: null };
+      const groups = new Map();
+      for (const row of rows) groups.set(row[this.groupBy], (groups.get(row[this.groupBy]) || 0) + (Number(row[this.sumColumn]) || 0));
+      const data = [...groups].map(([value, total]) => ({ [this.groupBy]: value, total }));
+      return { data: this.max === null ? data : data.slice(0, this.max), error: null };
+    }
     if (this.op === 'update') {
       for (const row of rows) Object.assign(row, JSON.parse(JSON.stringify(this.patch)));
       return { data: this.cols ? rows.map(row => project(row, this.cols)) : [], error: null };
@@ -55,11 +65,18 @@ class Query {
 }
 
 class MockDb {
-  constructor() { this.tables = new Map(); }
+  constructor() { this.tables = new Map(); this.transactionTail = Promise.resolve(); }
   table(name) { if (!this.tables.has(name)) this.tables.set(name, []); return this.tables.get(name); }
+  advisoryLock() { return Promise.resolve(); }
+  transaction(work) {
+    const running = this.transactionTail.then(() => work(this));
+    this.transactionTail = running.then(() => undefined, () => undefined);
+    return running;
+  }
   from(name) {
     return {
-      select: cols => new Query(this, name, 'select', { cols }),
+        select: cols => new Query(this, name, 'select', { cols }),
+        sum: (column, groupBy) => new Query(this, name, 'select').sum(column, groupBy),
       insert: row => new Query(this, name, 'insert', { row }),
       insertIfAbsent: (row, opts) => new Query(this, name, 'insertIfAbsent', { row, opts }),
       update: patch => new Query(this, name, 'update', { patch })

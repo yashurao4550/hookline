@@ -1,59 +1,29 @@
-# Hookline — one-time deployment guide (no local terminal required)
+# Hookline deployment guide
 
-This project is already arranged for Vercel. You do not need to run commands on your PC to publish it. Vercel installs the one runtime dependency and runs the included build checks during deployment.
+Use the existing GitHub repository `yashurao4550/hookline`, its existing Vercel project, and the existing Neon project/`production` branch. This application is in the repository's `hookline-vercel/` directory; do not create a second repository, Vercel project, or database.
 
-## A. Put the project on GitHub
+## Before deploying
 
-1. Sign in to GitHub and create a new **private** repository named `hookline` (public is also possible, but private is a safer default).
-2. Extract `Hookline_Vercel_Ready.zip` on your computer.
-3. Open the new repository on GitHub and choose **Add file → Upload files**.
-4. Open the extracted `hookline-vercel` folder and select its contents (folders `api`, `db`, `dev`, `docs`, `functions`, `public`, `web`, and root files such as `package.json` and `vercel.json`).
-5. Drag the contents into GitHub's upload area. Upload the contents, not the ZIP file and not an extra enclosing folder.
-6. Commit the upload to `main`.
+1. Confirm Vercel's Root Directory is `hookline-vercel`, Framework Preset is Other, Build Command is `npm run build`, and Output Directory is `public`.
+2. In Neon Console, select the existing project and `production` branch. Run `db/migrations/001_learning_progress.sql` from the existing repository in the SQL Editor. It is additive and safe to run repeatedly. `db/schema.sql` also contains these table definitions for a fresh or already initialized schema.
+3. In the existing Vercel project's Environment Variables, confirm `DATABASE_URL` is the pooled connection string for the Neon `production` branch and `ADMIN_KEY` is set as a server-only secret. Do not print or commit either value.
+4. Run `npm install` and `npm run build` from the application directory. The mock API tests validate the route contract and progression rules but are not proof of Neon connectivity.
+5. Push the tested branch through the existing GitHub connection and wait for its Vercel preview. Verify that preview before promoting it to production.
 
-Do not upload `.env`, `.env.local`, database URLs, passwords, or admin secrets.
+If the connected Vercel project or credentials are not available in the current workspace, do not create another project. Complete those integration steps in the existing provider consoles.
 
-## B. Create the Vercel project
+## Production verification
 
-1. Open https://vercel.com/new and sign in with GitHub.
-2. Import the `hookline` repository.
-3. Confirm Framework Preset is **Other** and Root Directory is `./`.
-4. The `vercel.json` sets the build command and output directory (`public`). Leave the remaining settings at their defaults.
-5. Add environment variables before the first production deploy if Vercel offers the Environment Variables section:
-   - `DATABASE_URL`: Neon **pooled** connection string for the `production` branch.
-   - `ADMIN_KEY`: a long random secret, different from your Neon password.
-6. Click Deploy.
+Use a clearly marked test learner and remove/soft-delete only that test account after checking persistence. Verify health, registration, duplicate email handling, login, authenticated profile, session creation, hints, answer scoring/persistence, logout/revocation, learning checks, XP idempotency, achievements, leaderboard, and admin rejection/authorization. Do not use an in-memory test as evidence of Neon integration.
 
-If you already deployed before adding variables, open Project → Settings → Environment Variables, add both values for Production (and Preview if wanted), then Deployments → Redeploy.
+The old documented Qoder URL is a separate legacy deployment. Its health endpoint does not verify this Vercel project's build or Neon configuration.
 
-## C. Initialize Neon once
+## Realtime
 
-1. Open Neon Console → project `hookline` → branch `production`.
-2. Open **SQL Editor**.
-3. Open this project's `db/schema.sql` file and copy its entire contents.
-4. Paste into Neon SQL Editor and click **Run** once.
-5. In Neon **Connect**, copy the pooled connection string. Add it to Vercel as `DATABASE_URL`. Never paste it into GitHub or chat.
+Neon Realtime is provisioned but not connected to the UI. Hookline currently refreshes leaderboard, activity and progress through standard authenticated JSON API requests; the app does not claim a live subscription integration.
 
-## D. Verify the live deployment
+## Security and product notes
 
-Open the Vercel deployment URL and check:
-
-- Home page loads and navigation works.
-- A learner can register and log in.
-- A training session starts.
-- A hint can be requested (where the selected mode allows it).
-- An answer returns its explanation and updates progress.
-- Leaderboard and stats load.
-- Admin features reject an incorrect passcode and accept the `ADMIN_KEY` only when correctly configured.
-
-The local build suite validates JavaScript syntax, all 36 authored scenarios, and 101 API contract cases against an in-memory mock. It does not claim to validate the live Neon database. The live checks above are still required after deployment.
-
-## E. Realtime
-
-The original Hookline feature set is built around normal API requests and persisted PostgreSQL records. It does not currently require a live subscription channel. The Neon Realtime service is therefore not wired into the app just to claim usage. A real-time leaderboard refresh can be added later as a feature in this same repository, once the initial database-backed site is deployed and verified.
-
-
-## Visual direction and navigation
-The refreshed interface uses an original midnight/graphite visual system with mint and cool-blue accents. Its learning experience takes high-level inspiration from pwn.college's progressive dojo/next-step journey and TryHackMe's guided, hands-on learning paths. CyberMitra was supplied as a visual reference; its page could not be reliably inspected by the automated browser, so no assets or layouts are copied.
-
-The Admin link is intentionally removed from learner navigation. The protected admin route remains available to authorized operators at `/#/admin`; keep `ADMIN_KEY` set only as a server-side Vercel environment variable. Hiding the link is not a substitute for server-side authorization.
+- Public learner navigation contains no Admin link. Authorized operators can open `/#/admin` directly, but all admin routes still require server-side `ADMIN_KEY` validation.
+- All phishing messages, link destinations and QR destinations remain fictional and use reserved `.example` domains.
+- The UI uses an original graphite/midnight theme with blue and mint accents and responsive learning-path, badge, profile and investigation views.

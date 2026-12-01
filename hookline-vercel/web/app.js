@@ -35,6 +35,22 @@ function statTile({ label, value, sub = '', iconName = 'chart', tone = 'cyan' })
   </div>`;
 }
 
+function homeJourney(learning) {
+  const paths = learning?.paths?.slice(0, 3) || [];
+  return `<section class="journey-preview">
+    <div class="home-path-preview">
+      <header class="card-head"><div><p class="eyebrow">Guided learning</p><h2>Build skill one path at a time.</h2></div><a class="link-quiet" href="#/learn">All 8 paths${icon('arrowRight')}</a></header>
+      <div class="home-path-list">${paths.map(path => `<a class="home-path-item" href="#/learn"><span><b>${esc(path.title)}</b><small>${esc(path.difficulty)} · ${path.minutes} min</small></span><span class="home-path-progress">${meter(path.progress, path.isComplete ? 'mint' : 'cyan', `${path.title}: ${path.progress}%`)}<small>${path.progress}%</small></span></a>`).join('') || '<p class="muted">Explore eight guided learning paths in the Learn centre.</p>'}</div>
+    </div>
+    <article class="challenge-preview">
+      <p class="eyebrow">${icon('search')} Investigation room</p>
+      <h2>Practise in a fictional inbox.</h2>
+      <div class="preview-message"><small>SIMULATED MESSAGE · NO LINKS OPEN</small><b>From: campus-updates@notices.example</b><span>Subject: Review a new message request</span><p>Inspect the sender, message details and destination clues. Then submit a verdict and review the explanation.</p></div>
+      <a class="btn btn-primary btn-sm" href="#/train">Enter the training lab${icon('arrowRight')}</a>
+    </article>
+  </section>`;
+}
+
 function sparkline(daily) {
   const max = Math.max(1, ...daily.map(day => day.answers));
   return `<div class="spark" role="img" aria-label="Answers over the last 14 days">
@@ -160,6 +176,27 @@ function bindRange(input) {
   });
 }
 
+function mountPasswordToggles(root = view) {
+  for (const input of $$('input[type="password"]', root)) {
+    if (input.dataset.visibilityControl) continue;
+    input.dataset.visibilityControl = 'true';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'password-toggle';
+    button.textContent = 'Show';
+    button.setAttribute('aria-label', 'Show password');
+    input.insertAdjacentElement('afterend', button);
+    input.closest('.field')?.classList.add('has-password-toggle');
+    button.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.textContent = show ? 'Hide' : 'Show';
+      button.setAttribute('aria-label', `${show ? 'Hide' : 'Show'} password`);
+      input.focus();
+    });
+  }
+}
+
 function themeBars(themes, { empty = 'No themed answers yet.', limit = 0 } = {}) {
   const rows = themes.filter(theme => theme.answers > 0).slice(0, limit || themes.length);
   if (!rows.length) return `<p class="muted">${esc(empty)}</p>`;
@@ -255,16 +292,19 @@ function learnNudge(current) {
 async function homeView() {
   painted = 'home';
   const me = state.me;
-  const [board, stats] = await Promise.all([
+  const [board, stats, learning] = await Promise.all([
     api(`/api/leaderboard`).catch(() => null),
-    api('/api/stats').catch(() => null)
+    api('/api/stats').catch(() => null),
+    api('/api/learning').catch(() => null)
   ]);
+  if (learning) state.learning = learning;
   const config = state.config || { sessionLength: 10, hintPenalty: 10 };
   const record = me?.record;
   const active = me?.activeSession;
   const top = board?.people?.slice(0, 5) || [];
   const lesson = learnProgress();
   const lessonPercent = Math.round((lesson.done / lesson.total) * 100);
+  const unlockedBadges = me?.progression?.achievements?.filter(badge => badge.unlockedAt).slice(0, 3) || [];
   const suggestion = suggestedModeFor(me?.profile);
   const rec = recommendFor(me);
   const goal = me?.daily?.goal || 10;
@@ -284,11 +324,11 @@ async function homeView() {
   <section class="hero">
     <div class="hero-copy">
       <p class="eyebrow">${icon('spark')} Phishing awareness lab</p>
-      <h1>Read the message,<br>not the name.</h1>
-      <p class="lede">${me?.profile?.experience === 'new' || me?.profile?.trainedBefore === 'never' ? `Start in the <a class="link-inline" href="#/learn">Learn centre</a>: five short modules explain what phishing is and how it works. Then train with ${config.sessionLength} messages built fresh for every session.` : `Every session builds ${config.sessionLength} brand-new messages on the spot — real-world names, lookalike domains and legitimate lookalikes mixed in. Read the parts, make the call, keep the debrief.`}</p>
+      <h1>Think before you click.<br>Investigate before you trust.</h1>
+      <p class="lede">${me?.profile?.experience === 'new' || me?.profile?.trainedBefore === 'never' ? `Start with a guided <a class="link-inline" href="#/learn">learning path</a>, then practise with ${config.sessionLength} fictional messages and a clear debrief after every answer.` : `Build practical phishing-awareness skills with guided paths, fictional message investigations and server-scored feedback. Every message is simulated; every answer helps you learn.`}</p>
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="#/train">${active ? 'Resume your session' : me ? `Train in ${esc(modeOf(suggestion).label)}` : 'Start a session'}${icon('arrowRight')}</a>
-        <a class="btn btn-ghost btn-lg" href="#/learn">${icon('eye')} Learn phishing${lesson.done ? ` · ${lesson.done}/${lesson.total}` : ''}</a>
+        <a class="btn btn-primary btn-lg" href="${me ? '#/train' : '#/register'}">${active ? 'Resume your session' : me ? `Train in ${esc(modeOf(suggestion).label)}` : 'Start learning'}${icon('arrowRight')}</a>
+        <a class="btn btn-ghost btn-lg" href="#/learn">${icon('eye')} Explore learning paths${lesson.done ? ` · ${lesson.done}/${lesson.total}` : ''}</a>
       </div>
       <div class="hero-steps">
         <span><b>1</b>Learn the patterns</span>
@@ -303,14 +343,14 @@ async function homeView() {
           <div>
             <p class="eyebrow">Your accuracy</p>
             <p class="hero-ring-name">${esc(me.profile.displayName)}</p>
-            <p class="muted">${fmtNumber(record.points)} points · ${record.sessionsCompleted} session${record.sessionsCompleted === 1 ? '' : 's'}</p>
+            <p class="muted">${esc(me.progression?.level.title || 'Beginner')} · ${fmtNumber(me.progression?.xp || 0)} XP</p>
           </div>
         </div>
         <div class="hero-lines">
           <div><span>Daily goal</span><b>${today} of ${goal} answers</b></div>
           <div><span>Streak</span><b>${me.streak} day${me.streak === 1 ? '' : 's'}</b></div>
           <div><span>Team rank</span><b>${record.rank ? `#${record.rank} of ${record.rankedCount}` : 'Unranked'}</b></div>
-          <div><span>Learning path</span><b>${lesson.done} of ${lesson.total} modules</b></div>
+          <div><span>Learning paths</span><b>${me.progression?.completedPaths || 0} of 8 complete</b></div>
         </div>
         ${active ? `<a class="resume-strip" href="#/session/${active.id}">
           <span class="resume-dot"></span>
@@ -321,7 +361,7 @@ async function homeView() {
         <div class="hero-guest">
           <span class="hero-guest-ico">${icon('shield')}</span>
           <h2>Log in or create an account</h2>
-          <p>A name, email and password keep sessions, points and notes together on any browser. One account per trainee — log out and switch whenever you like.</p>
+          <p>Create a learner profile to save your verified path progress, training sessions, XP, streak and achievements across devices.</p>
           <a class="btn btn-primary" href="#/register">Create an account${icon('arrowRight')}</a>
           <a class="link-inline" href="#/login">I already have an account</a>
         </div>
@@ -330,6 +370,8 @@ async function homeView() {
   </section>
 
   ${brandStrip}
+
+  ${homeJourney(learning)}
 
   <section class="overview">
     <article class="card">
@@ -340,6 +382,7 @@ async function homeView() {
       ${me ? `
         <div class="stat-row">
           ${statTile({ label: 'Points', value: fmtNumber(record.points), iconName: 'spark', tone: 'cyan' })}
+          ${statTile({ label: 'XP', value: fmtNumber(me.progression?.xp || 0), sub: me.progression?.level.title || 'Beginner', iconName: 'award', tone: 'violet' })}
           ${statTile({ label: 'Accuracy', value: `${record.accuracy}%`, iconName: 'target', tone: 'mint' })}
           ${statTile({ label: 'Sessions', value: record.sessionsCompleted, iconName: 'check', tone: 'blue' })}
         </div>
@@ -386,13 +429,14 @@ async function homeView() {
       </header>
       ${top.length ? `
         <ol class="board-mini">
-          ${top.map(person => `
+        ${top.map(person => `
             <li class="${person.you ? 'is-you' : ''}">
               <span class="rank">${person.rank}</span>
               <span class="board-name">${esc(person.name)}<small>${esc(person.department)}</small></span>
               <span class="board-pts">${fmtNumber(person.points)}<small>pts</small></span>
             </li>`).join('')}
         </ol>
+        ${board.demo ? '<p class="fineprint">Demo trainees are included in these rankings.</p>' : ''}
         ${board.you && board.you.rank > 5 ? `<p class="board-you">You are #${board.you.rank} with ${fmtNumber(board.you.points)} points.</p>` : ''}
       ` : emptyState({ iconName: 'trophy', title: 'The board is open', body: 'Finish a session to put your name on it.', action: '<a class="btn btn-primary" href="#/train">Start training</a>' })}
     </article>
@@ -408,6 +452,7 @@ async function homeView() {
           ${statTile({ label: 'Answers', value: fmtNumber(stats.totals.answers), iconName: 'check', tone: 'aqua' })}
           ${statTile({ label: 'Avg score', value: stats.totals.avgScore, iconName: 'chart', tone: 'violet' })}
         </div>
+        ${stats.demo ? '<p class="fineprint">Demo training records are included in these totals.</p>' : ''}
         <p class="chart-label">Answers over the last 14 days</p>
         ${sparkline(stats.daily)}
       ` : '<p class="muted">Statistics are unavailable right now.</p>'}
@@ -426,8 +471,9 @@ async function homeView() {
       </ul>
       <div class="learn-mini">
         ${meter(lessonPercent, 'cyan', `Course ${lessonPercent}% complete`)}
-        <span class="mono">${lesson.done}/${lesson.total} modules</span>
+        <span class="mono">${lesson.done}/${lesson.total} paths</span>
       </div>
+      ${me ? `<div class="home-badge-preview"><div><b>Achievements</b><a href="#/progress">${me.progression.achievements.filter(badge => badge.unlockedAt).length}/${me.progression.achievements.length} earned</a></div>${unlockedBadges.length ? unlockedBadges.map(badge => `<span class="badge-icon" title="${esc(badge.name)}">${icon(badge.icon)}</span>`).join('') : `<span class="home-badge-next">First badge · ${esc(me.progression.achievements.find(badge => !badge.unlockedAt)?.name || 'First Investigation')}</span>`}</div>` : ''}
       <a class="btn btn-primary btn-sm" href="#/learn">${icon('eye')} Open your plan${icon('arrowRight')}</a>
     </article>
 
@@ -457,6 +503,8 @@ async function trainView() {
     location.replace('#/login');
     return;
   }
+  state.learning = await api('/api/learning').catch(() => state.learning);
+  const trainingPath = state.learning?.paths?.find(path => path.id === state.trainChallenge) || null;
   const active = me.activeSession;
   const modes = config.modes || [];
   const suggestion = suggestedModeFor(me.profile);
@@ -471,6 +519,17 @@ async function trainView() {
     <h1>Good to see you, ${esc(firstNameOf(me.profile.displayName))}.</h1>
     <p class="lede">Pick a level, then work through ${config.sessionLength} questions. Every session builds new messages — real-world names, lookalike domains, legitimate lookalikes — and never repeats within a session. Every past session stays in your record.</p>
   </section>
+
+  ${trainingPath ? `<section class="challenge-room card">
+    <header class="card-head"><div><p class="eyebrow">${icon('route')} Guided challenge room</p><h2>${esc(trainingPath.title)}</h2></div><span class="chip chip-${trainingPath.challengeCompleted ? 'mint' : 'blue'}">${trainingPath.challengeCompleted ? 'Room complete · replayable' : `${esc(trainingPath.difficulty)} room`}</span></header>
+    <p class="muted">${esc(trainingPath.description)}</p>
+    <div class="challenge-room-grid">
+      <section class="challenge-room-scene"><p class="eyebrow">Scenario</p><h3>Investigate a fictional message in the Hookline lab.</h3><p>Messages are selected from the authored scenario bank to emphasize this path’s skill. No link opens and all destinations remain on reserved .example domains.</p></section>
+      <section><p class="eyebrow">Objectives</p><ul class="path-objectives">${trainingPath.objectives.map(objective => `<li>${icon('check')} ${esc(objective)}</li>`).join('')}</ul></section>
+    </div>
+    <ol class="challenge-steps"><li><b>Inspect</b><span>Examine sender, content, links and attachments.</span></li><li><b>Decide</b><span>Flag signals, choose a verdict and submit.</span></li><li><b>Debrief</b><span>Review what you found, what you missed and why.</span></li></ol>
+    <p class="fineprint">${trainingPath.challengeCompleted ? 'Your completion is saved. Replay for practice; rewards are granted only once.' : 'Complete the session to record this room. Server-verified XP and challenge rewards cannot be repeated for farming.'}</p>
+  </section>` : ''}
 
   ${onboarded ? '' : `
   <section class="card calibrate">
@@ -538,10 +597,10 @@ async function trainView() {
 
   <section class="train-grid">
     <article class="card learn-banner">
-      <header class="card-head"><h2>${icon('eye')} New to phishing?</h2><span class="chip chip-blue">${lesson.done}/${lesson.total} modules</span></header>
-      <p class="muted">The Learn centre explains what phishing is, how an attack is built, how to read every part of a message, all the types and subtypes, and what to do after a mistake. Five modules, no jargon.</p>
+      <header class="card-head"><h2>${icon('eye')} Build your foundation</h2><span class="chip chip-blue">${lesson.done}/${lesson.total} paths</span></header>
+      <p class="muted">Eight guided paths cover fundamentals, phishing, message investigation, social engineering, suspicious links, credentials, malware and advanced analysis. Verified knowledge checks save your actual progress.</p>
       ${meter(Math.round((lesson.done / lesson.total) * 100), 'cyan', 'Course progress')}
-      <a class="btn btn-primary" href="#/learn">${lesson.done ? 'Continue the course' : 'Start from zero'}${icon('arrowRight')}</a>
+      <a class="btn btn-primary" href="#/learn">${lesson.done ? 'Continue learning' : 'Explore learning paths'}${icon('arrowRight')}</a>
     </article>
 
     <article class="card">
@@ -619,8 +678,11 @@ async function trainView() {
     button.disabled = true;
     button.innerHTML = 'Building your session…';
     try {
-      const data = await api('/api/sessions', { method: 'POST', body: { sessionId: newId(), mode: mode.id } });
+      const sessionBody = { sessionId: newId(), mode: mode.id };
+      if (state.trainChallenge) sessionBody.challengeId = state.trainChallenge;
+      const data = await api('/api/sessions', { method: 'POST', body: sessionBody });
       await refreshMe({ quiet: true });
+      state.trainChallenge = null;
       location.hash = `#/session/${data.session.id}`;
     } catch (error) {
       toast(apiMessage(error), 'error');
@@ -684,7 +746,7 @@ async function authView() {
             <small>Shown on the leaderboard, so use the name your team knows.</small>
           </label>
           <label class="field">
-            <span>Email (Gmail)</span>
+            <span>Email address</span>
             <input name="email" type="email" maxlength="120" autocomplete="email" placeholder="name@gmail.com" required>
             <small>This is your login. It is never shown on the leaderboard. If this email already has a record from the old version, this sign-up adds its password.</small>
           </label>
@@ -715,7 +777,7 @@ async function authView() {
     ` : `
       <div class="field-grid">
         <label class="field">
-          <span>Email (Gmail)</span>
+          <span>Email address</span>
           <input name="email" type="email" maxlength="120" autocomplete="email" placeholder="name@gmail.com" required>
         </label>
         <label class="field">
@@ -729,6 +791,7 @@ async function authView() {
   </form>`;
 
   const form = $('#auth-form');
+  mountPasswordToggles(form);
   if (mode === 'register') bindRange($('[data-confidence]', view));
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -848,6 +911,7 @@ async function sessionView(match) {
     view.innerHTML = `<section class="page-head"><p class="eyebrow">${icon('clock')} Session closed</p><h1>This session was left early.</h1><p class="lede">Your answered questions are still in your record. Start fresh at a level that fits, or read the Learn centre first.</p><div class="hero-actions"><a class="btn btn-primary" href="#/train">Pick a level${icon('arrowRight')}</a><a class="btn btn-ghost" href="#/learn">${icon('eye')} Learn centre</a></div></section>`;
     return;
   }
+  if (data.session.challengeId) state.learning = await api('/api/learning').catch(() => state.learning);
   paintSession(playFor(data.session));
 }
 
@@ -866,6 +930,7 @@ function paintSession(current) {
   const isExam = Boolean(mode.exam);
   const progress = Math.round((session.items.filter(entry => entry.answer).length / session.total) * 100);
   const families = state.config?.families || [];
+  const challenge = state.learning?.paths?.find(path => path.id === session.challengeId);
 
   let viewState = { selected: current.selected, flagged: current.flagged, locked: debrief };
   if (debrief) {
@@ -891,6 +956,7 @@ function paintSession(current) {
       <div class="play-progress">
         <div class="play-count">
           <span class="chip chip-cyan">${esc(mode.label)}</span>
+          ${challenge ? `<span class="chip chip-violet">${esc(challenge.title)} room</span>` : ''}
           <span class="chip chip-blue">Question ${current.index + 1} of ${session.total}</span>
           <span class="muted">${session.items.filter(entry => entry.answer).length} answered</span>
         </div>
@@ -1247,6 +1313,9 @@ async function summaryView(match) {
     return;
   }
   const session = data.session;
+  await refreshMe({ quiet: true });
+  if (session.challengeId) state.learning = await api('/api/learning').catch(() => state.learning);
+  const challenge = state.learning?.paths?.find(path => path.id === session.challengeId);
   if (session.status === 'abandoned') {
     view.innerHTML = `
       <section class="page-head"><p class="eyebrow">${icon('clock')} Session closed</p><h1>You left this session early.</h1>
@@ -1275,7 +1344,7 @@ async function summaryView(match) {
 
   view.innerHTML = `
   <section class="page-head">
-    <p class="eyebrow">${icon('check')} ${esc(mode.label)} session complete</p>
+    <p class="eyebrow">${icon('check')} ${esc(mode.label)} ${challenge ? `· ${esc(challenge.title)} room` : ''} session complete</p>
     <h1>${mode.exam ? (examPass ? 'Exam passed.' : 'Exam not passed — yet.') : score >= 80 ? 'Strong session.' : score >= 55 ? 'Session complete.' : 'Session reviewed.'}</h1>
     <p class="lede">${caught} of ${session.total} verdicts correct, ${found} of ${totalFlags} signals found${hints ? `, ${hints} hint${hints === 1 ? '' : 's'} used` : ''}.${mode.exam ? ` Pass mark ${mode.passMark}%; you scored ${score}.` : ''}</p>
   </section>
@@ -1356,7 +1425,7 @@ async function summaryView(match) {
     <span class="learn-nudge-ico">${icon('eye')}</span>
     <div>
       <b>${mode.exam ? 'Want another attempt with the theory behind it?' : 'Want the theory behind these misses?'}</b>
-      <p>The Learn centre explains each signal family and every phishing type from zero — five short modules, then come back sharper.</p>
+      <p>Follow a guided path and pass its knowledge checks, then come back sharper for another investigation.</p>
     </div>
     <div class="learn-nudge-actions"><a class="btn btn-primary btn-sm" href="#/learn">Learn the patterns</a></div>
   </section>` : ''}
@@ -1446,13 +1515,20 @@ async function recordsView() {
 
   view.innerHTML = `
   <section class="page-head">
-    <p class="eyebrow">${icon('chart')} Your record</p>
+    <p class="eyebrow">${icon('users')} Learner profile</p>
     <h1>${esc(profile.displayName)}</h1>
     <p class="lede">${esc(profile.department)} · joined ${esc(fmtWhen(profile.createdAt))}${record.rank ? ` · ranked #${record.rank} of ${record.rankedCount}` : ''}</p>
   </section>
 
+  <section class="progression-banner">
+    <div class="progression-rank"><span class="badge-icon">${icon('award')}</span><div><small>Current level</small><b>${esc(me.progression.level.title)}</b><span>Level ${me.progression.level.level}</span></div></div>
+    <div class="progression-track"><div class="progression-track-head"><b>${fmtNumber(me.progression.xp)} XP</b><span>${me.progression.level.nextLevelXp ? `${fmtNumber(me.progression.level.nextLevelXp - me.progression.xp)} XP to next level` : 'Maximum level reached'}</span></div>${meter(me.progression.level.progress, 'cyan', `Level progress ${me.progression.level.progress}%`)}</div>
+    <a class="btn btn-ghost" href="#/progress">Achievements &amp; progress${icon('arrowRight')}</a>
+  </section>
+
   <section class="stat-row wide">
     ${statTile({ label: 'Points', value: fmtNumber(record.points), iconName: 'spark', tone: 'cyan' })}
+    ${statTile({ label: 'XP', value: fmtNumber(me.progression.xp), iconName: 'award', tone: 'violet' })}
     ${statTile({ label: 'Accuracy', value: `${record.accuracy}%`, iconName: 'target', tone: 'mint' })}
     ${statTile({ label: 'Avg per answer', value: record.avgScore, iconName: 'chart', tone: 'blue' })}
     ${statTile({ label: 'Sessions', value: record.sessionsCompleted, iconName: 'check', tone: 'aqua' })}
@@ -1536,6 +1612,79 @@ async function recordsView() {
   });
 }
 
+async function progressView() {
+  painted = 'progress';
+  if (!state.identity) {
+    location.replace('#/login');
+    return;
+  }
+  const me = await refreshMe();
+  if (!me) {
+    location.replace('#/login');
+    return;
+  }
+  const learning = await api('/api/learning').catch(() => null);
+  if (learning) state.learning = learning;
+  const progression = me.progression;
+  const unlocked = progression.achievements.filter(achievement => achievement.unlockedAt);
+  const recent = [...unlocked].sort((a, b) => String(b.unlockedAt).localeCompare(String(a.unlockedAt))).slice(0, 4);
+  const paths = learning?.paths || [];
+  const completePercent = Math.round((unlocked.length / Math.max(1, progression.achievements.length)) * 100);
+
+  view.innerHTML = `
+  <section class="page-head">
+    <p class="eyebrow">${icon('award')} Progress &amp; achievements</p>
+    <h1>Your learning has momentum.</h1>
+    <p class="lede">XP and badges are awarded by Hookline after it verifies your saved investigations and knowledge checks.</p>
+  </section>
+
+  <section class="progression-banner progression-banner-large">
+    <div class="progression-rank"><span class="badge-icon">${icon('award')}</span><div><small>Level ${progression.level.level}</small><b>${esc(progression.level.title)}</b><span>${fmtNumber(progression.xp)} total XP</span></div></div>
+    <div class="progression-track"><div class="progression-track-head"><b>${progression.level.nextLevelXp ? `${fmtNumber(progression.level.nextLevelXp - progression.xp)} XP to ${esc(learning?.levels?.find(level => level.level === progression.level.nextLevel)?.title || 'next level')}` : 'Highest level'}</b><span>${progression.level.progress}%</span></div>${meter(progression.level.progress, 'cyan', `Level ${progression.level.level} progress`)}</div>
+    <div class="progression-stats"><span><b>${progression.completedChallenges}</b><small>sessions</small></span><span><b>${progression.completedPaths}/8</b><small>paths</small></span><span><b>${progression.streak}</b><small>day streak</small></span></div>
+  </section>
+
+  <section class="two-col progress-overview">
+    <article class="card">
+      <header class="card-head"><div><p class="eyebrow">Badge cabinet</p><h2>${unlocked.length} of ${progression.achievements.length} achievements</h2></div><span class="chip chip-cyan">${completePercent}%</span></header>
+      ${meter(completePercent, 'cyan', `Achievements ${completePercent}% unlocked`)}
+      <div class="recent-badges">${recent.length ? recent.map(badge => `<span class="recent-badge"><span class="badge-icon">${icon(badge.icon)}</span><span><b>${esc(badge.name)}</b><small>Unlocked ${esc(timeAgo(badge.unlockedAt))}</small></span></span>`).join('') : '<p class="muted">Your first achievement unlocks when you complete a verified investigation.</p>'}</div>
+    </article>
+    <article class="card">
+      <header class="card-head"><div><p class="eyebrow">Current rhythm</p><h2>Keep your practice consistent.</h2></div>${icon('spark')}</header>
+      <div class="streak-hero"><div class="streak-days"><span class="streak-mark">${icon('spark')}</span><b>${progression.streak}</b><small>day${progression.streak === 1 ? '' : 's'} in a row</small></div><div class="streak-goal"><div><b>${progression.completedChallenges} completed sessions</b><small>Seven active learning days unlock the streak badge.</small></div></div></div>
+      <a class="btn btn-primary btn-sm" href="#/train">Start an investigation${icon('arrowRight')}</a>
+    </article>
+  </section>
+
+  <section class="card path-progress-card">
+    <header class="card-head"><div><p class="eyebrow">Learning paths</p><h2>Progress is saved after a knowledge check.</h2></div><a class="link-quiet" href="#/learn">Open all paths${icon('arrowRight')}</a></header>
+    ${paths.length ? `<div class="path-progress-list">${paths.map(path => `<div class="path-progress-row ${path.isComplete ? 'is-complete' : ''}"><span class="path-progress-mark">${icon(path.isComplete ? 'check' : 'route')}</span><span><b>${esc(path.title)}</b><small>${path.completedModules} of ${path.modules.length} verified modules · ${esc(path.difficulty)}</small></span><span class="path-progress-meter">${meter(path.progress, path.isComplete ? 'mint' : 'cyan', `${path.title}: ${path.progress}%`)}</span><strong>${path.progress}%</strong><a class="btn btn-ghost btn-sm" href="#/learn">${path.isComplete ? 'Review' : 'Continue'}</a></div>`).join('')}</div>` : '<p class="muted">Learning path progress is unavailable right now.</p>'}
+  </section>
+
+  <section class="card badge-cabinet">
+    <header class="card-head"><div><p class="eyebrow">Achievements</p><h2>Earned through verified activity</h2></div><span class="chip chip-blue">${progression.achievements.length} badges</span></header>
+    <div class="achievement-grid">
+      ${progression.achievements.map(badge => {
+        const current = badge.progress?.value || 0;
+        const total = badge.progress?.total || 1;
+        const percent = Math.round((current / total) * 100);
+        return `<article class="achievement-card ${badge.unlockedAt ? 'is-unlocked' : 'is-locked'} ${badge.active ? '' : 'is-inactive'}">
+          <span class="badge-icon">${icon(badge.icon || 'award')}</span>
+          <div class="achievement-copy"><div class="achievement-title"><h3>${esc(badge.name)}</h3><span>${badge.unlockedAt ? 'Unlocked' : badge.active ? 'Locked' : 'Unavailable'}</span></div><p>${esc(badge.description)}</p>
+            ${badge.unlockedAt ? `<small>Unlocked ${esc(fmtWhen(badge.unlockedAt))} · +${badge.xpReward} XP</small>` : `<div class="achievement-progress">${meter(percent, 'blue', `${badge.name}: ${percent}% progress`)}<small>${current}/${total} progress · +${badge.xpReward} XP</small></div>`}
+          </div>
+        </article>`;
+      }).join('')}
+    </div>
+  </section>
+
+  <section class="card">
+    <header class="card-head"><h2>${icon('clock')} Recent activity</h2><a class="link-quiet" href="#/profile">Full training history${icon('arrowRight')}</a></header>
+    ${me.sessions.length ? `<ul class="session-list">${me.sessions.slice(0, 5).map(session => `<li><a href="${sessionLink(session)}"><span class="session-date"><b>${esc(fmtWhen(session.createdAt))}</b><small>${esc(timeAgo(session.createdAt))} · ${esc(modeOf(session.mode).label)}</small></span><span class="session-status chip chip-${session.status === 'completed' ? 'mint' : session.status === 'abandoned' ? 'warn' : 'blue'}">${session.status.replace('_', ' ')}</span><span class="session-score">${session.status === 'completed' ? `${session.avgScore} pts` : `${session.answered}/${session.total}`}</span>${icon('arrowRight')}</a></li>`).join('')}</ul>` : '<p class="muted">Your first completed investigation will appear here.</p>'}
+  </section>`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Leaderboard                                                         */
 /* ------------------------------------------------------------------ */
@@ -1556,8 +1705,8 @@ async function leaderboardView() {
   <section class="page-head with-tabs">
     <div>
       <p class="eyebrow">${icon('trophy')} Leaderboard</p>
-      <h1>${tab === 'people' ? 'Top trainees' : 'Departments'}</h1>
-      <p class="lede">${tab === 'people' ? 'Ranked by points, then accuracy. Only trainees with at least one answer appear.' : 'Ranked by average score per answer across each department.'}</p>
+      <h1>${tab === 'people' ? 'Learners in the lead' : 'Departments'}</h1>
+      <p class="lede">${tab === 'people' ? 'Real learner records ranked by training points and accuracy. XP, level, completed sessions and streaks show learning momentum.' : 'Ranked by average score per answer across each department.'}</p>
     </div>
     <div class="tabs" role="tablist">
       <button class="tab ${tab === 'people' ? 'is-on' : ''}" type="button" data-tab="people" role="tab" aria-selected="${tab === 'people'}">People</button>
@@ -1575,7 +1724,8 @@ async function leaderboardView() {
             <h3>${esc(person.name)}</h3>
             <p class="muted">${esc(person.department)}</p>
             <p class="podium-points">${fmtNumber(person.points)}<small>points</small></p>
-            <p class="podium-sub">${person.accuracy}% verdicts · ${person.sessions} session${person.sessions === 1 ? '' : 's'}</p>
+            <p class="podium-sub">${esc(person.level)} · ${fmtNumber(person.xp)} XP · ${person.streak} day streak</p>
+            <p class="podium-sub">${person.accuracy}% accuracy · ${person.completedChallenges} completed</p>
           </article>`).join('')}
       </section>
       <section class="card">
@@ -1584,13 +1734,13 @@ async function leaderboardView() {
             <li class="${person.you ? 'is-you' : ''}">
               <span class="rank">${person.rank}</span>
               <span class="board-avatar">${esc(initialsOf(person.name))}</span>
-              <span class="board-name">${esc(person.name)}<small>${esc(person.department)}</small></span>
-              <span class="board-acc">${person.accuracy}%<small>accuracy</small></span>
+               <span class="board-name">${esc(person.name)}<small>${esc(person.department)} · ${esc(person.level)} (Level ${person.levelNumber})</small></span>
+               <span class="board-acc">${fmtNumber(person.xp)}<small>XP · ${person.streak}d streak</small></span>
               <span class="board-pts">${fmtNumber(person.points)}<small>points</small></span>
             </li>`).join('') : '<li class="muted">No further trainees yet.</li>'}
         </ul>
       </section>
-      ${board.you && board.you.rank > 25 ? `<section class="card your-row"><span class="rank">${board.you.rank}</span><span class="board-name">${esc(board.you.name)}<small>${esc(board.you.department)}</small></span><span class="board-pts">${fmtNumber(board.you.points)}<small>points</small></span></section>` : ''}
+      ${board.you && board.you.rank > 25 ? `<section class="card your-row"><span class="rank">${board.you.rank}</span><span class="board-name">${esc(board.you.name)}<small>${esc(board.you.department)} · ${esc(board.you.level)}</small></span><span class="board-acc">${fmtNumber(board.you.xp)}<small>XP</small></span><span class="board-pts">${fmtNumber(board.you.points)}<small>points</small></span></section>` : ''}
     ` : emptyState({ iconName: 'trophy', title: 'Nobody is ranked yet', body: 'Finish a session and the board opens with your name.', action: '<a class="btn btn-primary" href="#/train">Start training</a>' })}
   ` : `
     ${board.departments.length ? `
@@ -1753,6 +1903,8 @@ const ROUTES = [
   [/^#\/session\/([^/]+)\/summary$/, summaryView],
   [/^#\/session\/([^/]+)$/, sessionView],
   [/^#\/records$/, recordsView],
+  [/^#\/profile$/, recordsView],
+  [/^#\/progress$/, progressView],
   [/^#\/leaderboard$/, leaderboardView],
   [/^#\/stats$/, statsView],
   [/^#\/admin\/question\/(.+)$/, questionEditorView],

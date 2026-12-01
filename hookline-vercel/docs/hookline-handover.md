@@ -9,6 +9,8 @@ Hookline is a phishing-awareness training lab. The site shows fictional emails a
 `*.example` domains), the visitor decides *phish* or *safe* and flags the red flags, and the server
 scores the answer, explains every signal, and stores it for the leaderboard, stats and admin console.
 
+> **Deployment status:** Section 1 below records the legacy Qoder deployment and is not proof of the current Vercel project or Neon connection. The maintained Vercel application is the `hookline-vercel/` directory in `yashurao4550/hookline`; use `README.md`, `DEPLOYMENT_GUIDE.md`, and `VERCEL_MIGRATION.md` for its current configuration. The Vercel migration adds persistent learning paths, XP, levels, achievements, and challenge-room tracking while preserving the existing API routes. The original 101 API checks remain and the current local suite has 123 checks.
+
 ---
 
 ## 1. Live deployment facts
@@ -63,7 +65,7 @@ Function-owned Postgres (tables in db/schema.sql, all in schema "app")
 
 Local dev only
   dev/server.mjs        Node mock server: in-memory MockDb + serves web/ (no deploy needed)
-  dev/api-test.mjs      101 automated API checks (run it before every publish)
+  dev/api-test.mjs      123 API checks (including the original 101; run before every publish)
   dev/validate-bank.mjs validates the authored question bank
 ```
 
@@ -566,9 +568,9 @@ cd C:/Users/Siya/Documents/Qoder/2026-11-19/4b8f937a
 ELECTRON_RUN_AS_NODE=1 "C:/Users/Siya/AppData/Local/Programs/Qoder/Qoder.exe" dev/server.mjs
 # → http://localhost:8123   (PORT=8125 ... to change)
 
-# in a second shell: run all 101 API checks
+# in a second shell: run all API checks
 ELECTRON_RUN_AS_NODE=1 "C:/Users/Siya/AppData/Local/Programs/Qoder/Qoder.exe" dev/api-test.mjs
-# expect: 101/101 passing
+# expect: 123 checks passing
 
 # validate the authored question bank
 ELECTRON_RUN_AS_NODE=1 "C:/Users/Siya/AppData/Local/Programs/Qoder/Qoder.exe" dev/validate-bank.mjs
@@ -648,7 +650,7 @@ config, no dependency tree. A useful brief for any assistant:
 > Do not add secrets; the admin passcode is the server env var `ADMIN_KEY`. Keep every simulated
 > URL/email on reserved `*.example` domains. Escape all dynamic HTML with `esc()` from `core.js`.
 > Add routes to the `ROUTES` table and cover them in `dev/api-test.mjs`. Verify changes with
-> `dev/server.mjs`, `dev/api-test.mjs` (101 checks) and `dev/validate-bank.mjs`.
+> `dev/server.mjs`, `dev/api-test.mjs` (123 current checks) and `dev/validate-bank.mjs`.
 
 Files to give an AI for a typical change:
 

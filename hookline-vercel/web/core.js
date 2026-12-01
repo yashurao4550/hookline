@@ -36,7 +36,10 @@ const PATHS = {
   edit: '<path d="M12.4 3.8l3.8 3.8M4.2 11.8L3.4 16l4.2-.8 9-9-3.8-3.8-8.6 8.6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   up: '<path d="M10 15.4V4.6M5.6 9L10 4.6 14.4 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   down: '<path d="M10 4.6v10.8M5.6 11L10 15.4 14.4 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
-  bold: '<path d="M6 3.6h4.6a3.2 3.2 0 0 1 0 6.4H6zM6 10h5.2a3.2 3.2 0 0 1 0 6.4H6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>'
+  bold: '<path d="M6 3.6h4.6a3.2 3.2 0 0 1 0 6.4H6zM6 10h5.2a3.2 3.2 0 0 1 0 6.4H6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+  award: '<circle cx="10" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.5"/><path d="M7.2 11l-1 5.7 3.8-2 3.8 2-1-5.7" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+  route: '<circle cx="5" cy="5" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="15" r="2" stroke="currentColor" stroke-width="1.5"/><path d="M7 5h3a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  book: '<path d="M3.2 4.2h4.5a2.3 2.3 0 0 1 2.3 2.3v9.3a2.2 2.2 0 0 0-2.2-2.2H3.2zM16.8 4.2h-4.5A2.3 2.3 0 0 0 10 6.5v9.3a2.2 2.2 0 0 1 2.2-2.2h4.6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>'
 };
 
 export const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">${PATHS[name] || ''}</svg>`;
@@ -66,6 +69,9 @@ export function apiMessage(error) {
   if (code === 'session_expired') return 'Your session ended. Log in again to continue.';
   if (code === 'invalid_credentials') return 'That email and password did not match an account.';
   if (code === 'email_taken') return 'That email already has an account. Log in instead.';
+  if (code === 'database_not_configured') return 'The learning database is not connected yet. Contact your Hookline administrator.';
+  if (code === 'database_schema_not_ready') return 'The Hookline database schema needs its included migration. Contact your administrator before retrying.';
+  if (code === 'database_unavailable') return 'Hookline could not reach its learning database. Your data was not lost; try again shortly.';
   if (code === 'invalid_password') return 'Use a password of at least 8 characters.';
   if (code === 'invalid_email') return 'Use a valid email address, for example name@gmail.com.';
   if (code === 'invalid_name') return 'Enter a name between 1 and 40 characters.';
@@ -77,6 +83,7 @@ export function apiMessage(error) {
   if (code === 'admin_not_configured') return 'The ADMIN_KEY secret is not set for this site. Add it in Site settings, then reload.';
   if (code === 'no_questions') return 'There are no active questions. Enable some in Admin, or restore the built-in set.';
   if (code === 'invalid_question' || code === 'invalid_settings') return 'Some fields need attention. Check the highlighted details.';
+  if (code === 'invalid_achievement') return 'Check the achievement name, description, icon and XP reward.';
   if (error?.status === 429) return 'Too many attempts. Wait a moment before trying again.';
   if (error?.status >= 500) return 'The server had a problem. Try again in a moment.';
   return 'Something went wrong. Try again.';
@@ -156,11 +163,12 @@ export const newId = () => crypto.randomUUID();
 export const state = {
   config: null,
   me: null,
+  learning: null,
   identity: loadIdentity(),
   boardTab: 'people',
   play: null,
   admin: {
-    key: sessionStorage.getItem('hookline.adminKey') || '',
+    key: '',
     tab: 'overview',
     data: null,
     loading: false,
@@ -179,12 +187,12 @@ export function paintChip() {
   $('#profile-avatar').textContent = name ? initialsOf(name) : '–';
   $('#profile-name').textContent = name || 'Signed out';
   const sub = state.me
-    ? `${fmtNumber(state.me.record.points)} pts · ${state.me.record.accuracy}%`
+    ? `${fmtNumber(state.me.progression?.xp || 0)} XP · ${state.me.progression?.level.title || 'Beginner'}`
     : (state.identity ? 'Open your record' : 'Log in or create an account');
   $('#profile-sub').textContent = sub;
   const chip = $('#profile-chip');
   if (chip) {
-    chip.href = state.identity ? '#/records' : '#/login';
+    chip.href = state.identity ? '#/profile' : '#/login';
     chip.setAttribute('aria-label', state.identity ? 'Open your training record' : 'Log in or create an account');
   }
   const toggle = $('#account-toggle');
@@ -195,7 +203,8 @@ export function paintChip() {
   const current = (location.hash || '#/home').split('/')[1] || 'home';
   for (const link of nav) {
     const target = link.dataset.nav;
-    const active = target === current || (current === 'session' && target === 'train') || (current === 'admin' && target === 'admin');
+    const active = target === current || (current === 'session' && target === 'train')
+      || (current === 'records' && target === 'profile') || (current === 'admin' && target === 'admin');
     link.classList.toggle('is-active', active);
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');

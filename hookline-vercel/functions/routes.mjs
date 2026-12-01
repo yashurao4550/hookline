@@ -1,5 +1,6 @@
 import { QUESTION_BANK, BANK_VERSION } from './question-bank.mjs';
 import { generateQuestions } from './generated-bank.mjs';
+import { ACHIEVEMENTS, LEARNING_MODULES, LEARNING_PATHS, LEVELS, levelFor } from './learning-catalog.mjs';
 import {
   FAMILIES, DEFAULT_CONFIG, validateQuestion, renderQuestion, makeScope, scoreAnswer, publicMessage,
   revealOf, partsOf, pickQuestions, validateSettings, normalizeConfig, random,
@@ -8,8 +9,8 @@ import {
 
 const LIMIT = 1000;
 const TRAINEE_COLS = 'id,display_name,email,department,points,answers,correct,sessions_completed,hints_used,is_demo,deleted,created_at,last_active_at,experience,trained_before,confidence,learning_style';
-const SESSION_COLS = 'id,trainee_id,status,items,hints,total,answered,correct_count,score_total,hints_used,hint_penalty,mode,deleted,created_at,completed_at';
-const SESSION_LIST_COLS = 'id,trainee_id,status,total,answered,correct_count,score_total,hints_used,mode,created_at,completed_at';
+const SESSION_COLS = 'id,trainee_id,status,items,hints,total,answered,correct_count,score_total,hints_used,hint_penalty,mode,challenge_id,deleted,created_at,completed_at';
+const SESSION_LIST_COLS = 'id,trainee_id,status,total,answered,correct_count,score_total,hints_used,mode,challenge_id,created_at,completed_at';
 const ANSWER_COLS = 'id,session_id,item_index,question_id,risk,verdict,correct,score,hint_used,indicators_total,indicators_found,false_flags,flagged,results,duration_ms,created_at';
 const DEMO_PEOPLE = [
   ['Maya Chen', 'Engineering'], ['Arjun Patel', 'Finance'], ['Sofia Rossi', 'Marketing'], ['Liam O’Connor', 'Sales'],
@@ -26,12 +27,34 @@ export function application({ db, BackendError, rng = random }) {
   const isUuid = value => typeof value === 'string'
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
   const fail = (code, status) => { throw new BackendError(code, status); };
+  const sensitiveAttempts = new Map();
   const rows = result => {
     if (result.error) fail(result.error.code || 'database_error', result.error.status || 503);
     return Array.isArray(result.data) ? result.data : [];
   };
   const all = queries => Promise.all(queries).then(results => results.map(rows));
   const now = () => new Date().toISOString();
+
+  function requestAddress(request) {
+    return request.headers.get('x-real-ip')
+      || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+      || 'unknown';
+  }
+
+  function rateLimit(request, action, limit, windowMs) {
+    const key = `${action}:${requestAddress(request)}`;
+    const stamp = Date.now();
+    let entry = sensitiveAttempts.get(key);
+    if (!entry || stamp - entry.startedAt >= windowMs) {
+      entry = { startedAt: stamp, count: 0 };
+      sensitiveAttempts.set(key, entry);
+    }
+    if (entry.count >= limit) fail('rate_limited', 429);
+    entry.count += 1;
+    if (sensitiveAttempts.size > 2000) {
+      for (const [entryKey, item] of sensitiveAttempts) if (stamp - item.startedAt >= windowMs) sensitiveAttempts.delete(entryKey);
+    }
+  }
 
   async function input(request, maxBytes) {
     if (!request.headers.get('content-type')?.startsWith('application/json')) fail('invalid_input', 400);
@@ -70,9 +93,10 @@ export function application({ db, BackendError, rng = random }) {
   }
 
   function safeEqual(a, b) {
-    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
-    let diff = 0;
-    for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    let diff = a.length ^ b.length;
+    const size = Math.max(a.length, b.length);
+    for (let i = 0; i < size; i += 1) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
     return diff === 0;
   }
 
@@ -101,11 +125,11 @@ export function application({ db, BackendError, rng = random }) {
 
   // ---------- configuration and built-in questions ----------
 
-  async function loadConfig() {
-    const found = rows(await db.from('settings').select('id,config').eq('id', 'config').limit(1))[0];
+  async function loadConfig(database = db) {
+    const found = rows(await database.from('settings').select('id,config').eq('id', 'config').limit(1))[0];
     if (found) return normalizeConfig(found.config);
     const stamp = now();
-    rows(await db.from('settings').insertIfAbsent({ id: 'config', config: DEFAULT_CONFIG, updated_at: stamp }, { onConflict: 'id' }).select('id'));
+    rows(await database.from('settings').insertIfAbsent({ id: 'config', config: DEFAULT_CONFIG, updated_at: stamp }, { onConflict: 'id' }).select('id'));
     return normalizeConfig(DEFAULT_CONFIG);
   }
 
@@ -211,9 +235,9 @@ export function application({ db, BackendError, rng = random }) {
     return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
   }
 
-  async function issueToken(traineeId) {
+  async function issueToken(traineeId, database = db) {
     const token = b64(crypto.getRandomValues(new Uint8Array(32))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    rows(await db.from('auth_tokens').insertIfAbsent({
+    rows(await database.from('auth_tokens').insertIfAbsent({
       token_hash: await sha256(token), trainee_id: traineeId, created_at: now(),
       expires_at: new Date(Date.now() + TOKEN_DAYS * 864e5).toISOString(), revoked: false
     }, { onConflict: 'token_hash' }).select('token_hash'));
@@ -251,6 +275,7 @@ export function application({ db, BackendError, rng = random }) {
   });
 
   async function register(request) {
+    rateLimit(request, 'register', 20, 15 * 60 * 1000);
     const body = await input(request, 8192);
     const config = await loadConfig();
     const displayName = cleanName(body.displayName);
@@ -258,30 +283,44 @@ export function application({ db, BackendError, rng = random }) {
     const department = cleanDepartment(body.department, config);
     const password = cleanPassword(body.password);
     const onboarding = validateOnboarding(body.onboarding);
-    const duplicate = rows(await db.from('trainees').select(`${TRAINEE_COLS},password_hash,is_demo`).eq('email', email).eq('deleted', false).limit(1))[0];
-    if (duplicate?.password_hash || duplicate?.is_demo) fail('email_taken', 409);
-    if (duplicate) {
-      // Records created before accounts existed are secured by the first registration for their email.
-      rows(await db.from('trainees').update({ ...(await makePassword(password)), updated_at: now() }).eq('id', duplicate.id).select('id'));
-      return accountJson(duplicate, await issueToken(duplicate.id));
-    }
-    const id = crypto.randomUUID();
-    const stamp = now();
-    const trainee = {
-      id, display_name: displayName, email, department, points: 0, answers: 0, correct: 0, sessions_completed: 0, hints_used: 0,
-      is_demo: false, deleted: false, created_at: stamp, updated_at: stamp, last_active_at: null,
-      experience: onboarding?.experience || null, trained_before: onboarding?.trainedBefore || null,
-      confidence: onboarding?.confidence ?? null, learning_style: onboarding?.learningStyle || null,
-      ...(await makePassword(password))
+    const create = async database => {
+      // Prevent concurrent registrations from creating duplicate active accounts when a legacy
+      // installation has no unique email index yet. The normalized index is installed when safe.
+      await database.advisoryLock?.(`hookline:trainee-email:${email}`);
+      const duplicate = rows(await database.from('trainees').select(`${TRAINEE_COLS},password_hash,is_demo`)
+        .eq('email', email).eq('deleted', false).limit(1))[0];
+      if (duplicate?.password_hash || duplicate?.is_demo) fail('email_taken', 409);
+      if (duplicate) {
+        // Records created before accounts existed are secured by the first registration for their email.
+        rows(await database.from('trainees').update({ ...(await makePassword(password)), updated_at: now() }).eq('id', duplicate.id).select('id'));
+        return accountJson(duplicate, await issueToken(duplicate.id, database));
+      }
+      const id = crypto.randomUUID();
+      const stamp = now();
+      const trainee = {
+        id, display_name: displayName, email, department, points: 0, answers: 0, correct: 0, sessions_completed: 0, hints_used: 0,
+        is_demo: false, deleted: false, created_at: stamp, updated_at: stamp, last_active_at: null,
+        experience: onboarding?.experience || null, trained_before: onboarding?.trainedBefore || null,
+        confidence: onboarding?.confidence ?? null, learning_style: onboarding?.learningStyle || null,
+        ...(await makePassword(password))
+      };
+      const inserted = rows(await database.from('trainees').insertIfAbsent(trainee, { onConflict: 'id' }).select(TRAINEE_COLS))[0];
+      if (!inserted) fail('email_taken', 409);
+      return accountJson(inserted, await issueToken(id, database));
     };
-    const inserted = rows(await db.from('trainees').insertIfAbsent(trainee, { onConflict: 'id' }).select(TRAINEE_COLS))[0];
-    if (!inserted) fail('email_taken', 409);
-    return accountJson(inserted, await issueToken(id));
+    try {
+      return await (db.transaction ? db.transaction(create) : create(db));
+    } catch (error) {
+      if (error?.code === 'email_taken') throw error;
+      if (error?.code === '23505') fail('email_taken', 409);
+      throw error;
+    }
   }
 
   async function login(request) {
     const body = await input(request, 4096);
     const email = cleanEmail(body.email);
+    rateLimit(request, `login:${email}`, 10, 15 * 60 * 1000);
     const password = typeof body.password === 'string' ? body.password.normalize('NFKC').slice(0, 200) : '';
     const accounts = rows(await db.from('trainees').select(`${TRAINEE_COLS},password_hash,password_salt,password_iterations`)
       .eq('email', email).eq('deleted', false).limit(50));
@@ -293,6 +332,7 @@ export function application({ db, BackendError, rng = random }) {
       await sleep(350);
       fail('invalid_credentials', 401);
     }
+    sensitiveAttempts.delete(`login:${email}:${requestAddress(request)}`);
     return accountJson(account, await issueToken(account.id));
   }
 
@@ -336,18 +376,21 @@ export function application({ db, BackendError, rng = random }) {
     const email = cleanEmail(body.email);
     const department = cleanDepartment(body.department, config, existing.department);
     const onboarding = validateOnboarding(body.onboarding);
-    const clash = rows(await db.from('trainees').select('id').eq('email', email).eq('deleted', false).limit(50))
-      .find(row => row.id !== existing.id);
-    if (clash) fail('email_taken', 409);
     const experience = onboarding?.experience || existing.experience || null;
     const trainedBefore = onboarding?.trainedBefore || existing.trained_before || null;
     const confidence = onboarding?.confidence ?? (Number(existing.confidence) || null);
     const learningStyle = onboarding?.learningStyle || existing.learning_style || null;
     const stamp = now();
-    rows(await db.from('trainees').update({
-      display_name: displayName, email, department, experience, trained_before: trainedBefore, confidence, learning_style: learningStyle, updated_at: stamp
-    }).eq('id', existing.id).select('id'));
-    return json({ profile: { id: existing.id, ...profileOut({ ...existing, display_name: displayName, email, department, experience, trained_before: trainedBefore, confidence, learning_style: learningStyle }) } });
+    return transact(async database => {
+      await database.advisoryLock?.(`hookline:trainee-email:${email}`);
+      const clash = rows(await database.from('trainees').select('id').eq('email', email).eq('deleted', false).limit(50))
+        .find(row => row.id !== existing.id);
+      if (clash) fail('email_taken', 409);
+      rows(await database.from('trainees').update({
+        display_name: displayName, email, department, experience, trained_before: trainedBefore, confidence, learning_style: learningStyle, updated_at: stamp
+      }).eq('id', existing.id).select('id'));
+      return json({ profile: { id: existing.id, ...profileOut({ ...existing, display_name: displayName, email, department, experience, trained_before: trainedBefore, confidence, learning_style: learningStyle }) } });
+    });
   }
 
   // ---------- sessions ----------
@@ -355,7 +398,7 @@ export function application({ db, BackendError, rng = random }) {
   const sessionSummary = row => ({
     id: row.id, status: row.status, mode: row.mode || 'intermediate', total: row.total, answered: row.answered, correctCount: row.correct_count,
     scoreTotal: row.score_total, avgScore: row.answered ? Math.round(row.score_total / row.answered) : 0,
-    hintsUsed: row.hints_used, createdAt: row.created_at, completedAt: row.completed_at || null
+    hintsUsed: row.hints_used, challengeId: row.challenge_id || null, createdAt: row.created_at, completedAt: row.completed_at || null
   });
 
   function answerOut(row) {
@@ -432,7 +475,10 @@ export function application({ db, BackendError, rng = random }) {
   async function createSession(request) {
     const body = await input(request, 2048);
     if (!isUuid(body.sessionId)) fail('invalid_input', 400);
-    const mode = body.mode === undefined ? modeById('intermediate') : MODES.find(entry => entry.id === body.mode);
+    const challenge = body.challengeId === undefined ? null : LEARNING_PATHS.find(entry => entry.id === body.challengeId);
+    if (body.challengeId !== undefined && !challenge) fail('invalid_input', 400);
+    const modeId = body.mode === undefined ? (challenge?.mode || 'intermediate') : body.mode;
+    const mode = MODES.find(entry => entry.id === modeId);
     if (!mode) fail('invalid_mode', 400);
     const trainee = await actorFor(request);
     const config = await ensureBank();
@@ -449,7 +495,14 @@ export function application({ db, BackendError, rng = random }) {
     const history = historyOf(past);
     const pool = await topUpGenerated(poolRows, history, config.sessionLength + 2);
     if (!pool.length) fail('no_questions', 409);
-    const preferred = modePool(pool, mode);
+    const focused = challenge ? pool.filter(question => {
+      const families = partsOf(question.content).filter(part => part.flag).map(part => part.flag.family);
+      const themeMatches = challenge.focusThemes?.includes(question.content?.theme);
+      const familyMatches = challenge.focusFamily && families.includes(challenge.focusFamily);
+      return themeMatches || familyMatches;
+    }) : [];
+    const focusPool = focused.length >= Math.min(3, config.sessionLength) ? focused : pool;
+    const preferred = modePool(focusPool, mode);
     const fallback = pool.filter(question => !preferred.some(entry => entry.id === question.id));
     const chosen = pickQuestions(preferred, history, config.sessionLength, rng);
     if (chosen.length < config.sessionLength && fallback.length) {
@@ -458,7 +511,7 @@ export function application({ db, BackendError, rng = random }) {
     if (!chosen.length) fail('no_questions', 409);
     const stamp = now();
     const session = {
-      id: body.sessionId, trainee_id: trainee.id, status: 'in_progress', mode: mode.id, question_ids: chosen.map(q => q.id),
+      id: body.sessionId, trainee_id: trainee.id, status: 'in_progress', mode: mode.id, challenge_id: challenge?.id || null, question_ids: chosen.map(q => q.id),
       items: buildItems(chosen, trainee.display_name), hints: [], total: chosen.length, answered: 0, correct_count: 0,
       score_total: 0, hints_used: 0, hint_penalty: modeHintPenalty(mode, config.hintPenalty) || 0,
       deleted: false, created_at: stamp, completed_at: null, updated_at: stamp
@@ -557,7 +610,241 @@ export function application({ db, BackendError, rng = random }) {
     }
     const updated = await refreshSession(session);
     await refreshTrainee(trainee.id, { active: true });
+    await awardAnswerProgress(trainee.id, row, updated);
     return json({ item: itemView(updated, index, row), session: sessionSummary(updated), duplicate }, duplicate ? 200 : 201);
+  }
+
+  // ---------- learning progression, XP and achievements ----------
+
+  const transact = work => db.transaction ? db.transaction(work) : work(db);
+  let achievementDefinitionsReady = false;
+
+  async function ensureAchievementDefinitions(database = db) {
+    if (achievementDefinitionsReady) return;
+    for (const achievement of ACHIEVEMENTS) {
+      rows(await database.from('achievements').insertIfAbsent({
+        id: achievement.id, name: achievement.name, description: achievement.description,
+        icon: achievement.icon, xp_reward: achievement.xpReward, active: true, created_at: now(), updated_at: now()
+      }, { onConflict: 'id' }).select('id'));
+    }
+    achievementDefinitionsReady = true;
+  }
+
+  async function addXp(database, traineeId, sourceType, sourceId, amount, { dailyCap = 0 } = {}) {
+    const requested = Math.max(0, Math.floor(Number(amount) || 0));
+    if (!requested) return false;
+    let value = requested;
+    if (dailyCap > 0) {
+      const start = new Date();
+      start.setUTCHours(0, 0, 0, 0);
+      const earnedToday = Number(rows(await database.from('xp_transactions').sum('amount')
+        .eq('trainee_id', traineeId).gte('created_at', start.toISOString()))[0]?.total) || 0;
+      value = Math.min(requested, Math.max(0, dailyCap - earnedToday));
+    }
+    const inserted = rows(await database.from('xp_transactions').insertIfAbsent({
+      id: crypto.randomUUID(), trainee_id: traineeId, source_type: sourceType, source_id: String(sourceId), amount: value, created_at: now()
+    }, { onConflict: 'trainee_id,source_type,source_id' }).select('id'));
+    return inserted.length > 0;
+  }
+
+  async function unlockAchievement(database, traineeId, achievementId) {
+    const definition = rows(await database.from('achievements').select('id,xp_reward,active').eq('id', achievementId).limit(1))[0];
+    if (!definition?.active) return false;
+    const inserted = rows(await database.from('trainee_achievements').insertIfAbsent({
+      trainee_id: traineeId, achievement_id: achievementId, unlocked_at: now()
+    }, { onConflict: 'trainee_id,achievement_id' }).select('achievement_id'));
+    if (!inserted.length) return false;
+    await addXp(database, traineeId, 'achievement', achievementId, definition.xp_reward);
+    return true;
+  }
+
+  function streakFrom(answerRows) {
+    const dates = new Set(answerRows.map(row => String(row.created_at).slice(0, 10)));
+    const cursor = new Date();
+    if (!dates.has(cursor.toISOString().slice(0, 10))) cursor.setUTCDate(cursor.getUTCDate() - 1);
+    let streak = 0;
+    while (dates.has(cursor.toISOString().slice(0, 10))) {
+      streak += 1;
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+    }
+    return streak;
+  }
+
+  function completedPathIds(moduleIds, challengeIds = []) {
+    const done = new Set(moduleIds);
+    const completedChallenges = new Set(challengeIds);
+    return LEARNING_PATHS.filter(path => path.modules.every(id => done.has(id)) && completedChallenges.has(path.id)).map(path => path.id);
+  }
+
+  async function evaluateAchievements(database, traineeId) {
+    await ensureAchievementDefinitions(database);
+    const [answers, sessions, progress, unlockedRows] = await all([
+      database.from('answers').select('risk,correct,score,results,created_at').eq('trainee_id', traineeId).eq('deleted', false).limit(LIMIT),
+      database.from('sessions').select('id,status,challenge_id').eq('trainee_id', traineeId).eq('deleted', false).limit(LIMIT),
+      database.from('learning_progress').select('module_id').eq('trainee_id', traineeId).limit(LIMIT),
+      database.from('trainee_achievements').select('achievement_id').eq('trainee_id', traineeId).limit(LIMIT)
+    ]);
+    const unlocked = new Set(unlockedRows.map(row => row.achievement_id));
+    const completedSessions = sessions.filter(session => session.status === 'completed').length;
+    const completedChallengeIds = sessions.filter(session => session.status === 'completed' && session.challenge_id).map(session => session.challenge_id);
+    const completedPaths = completedPathIds(progress.map(row => row.module_id), completedChallengeIds);
+    const correctlySpottedPhish = answers.filter(row => row.risk === 'phish' && row.correct).length;
+    const foundLink = answers.some(row => Array.isArray(row.results) && row.results.some(result => result.family === 'links' && result.found));
+    const foundAuthoritySignals = answers.reduce((sum, row) => sum + (Array.isArray(row.results) ? row.results.filter(result => result.family === 'authority' && result.found).length : 0), 0);
+    const conditions = {
+      'first-investigation': answers.length > 0,
+      'perfect-score': answers.some(row => Number(row.score) === 100),
+      'phishing-spotter': correctlySpottedPhish >= 5,
+      'link-detective': foundLink,
+      'email-analyst': completedSessions >= 1,
+      'social-engineer-hunter': foundAuthoritySignals >= 3,
+      'five-challenges': completedSessions >= 5,
+      'ten-challenges': completedSessions >= 10,
+      'first-module': progress.length >= 1,
+      'first-path': completedPaths.length >= 1,
+      'seven-day-streak': streakFrom(answers) >= 7,
+      'master-investigator': completedPaths.length >= LEARNING_PATHS.length
+    };
+    for (const achievement of ACHIEVEMENTS) {
+      if (conditions[achievement.id] && !unlocked.has(achievement.id)) await unlockAchievement(database, traineeId, achievement.id);
+    }
+  }
+
+  async function awardAnswerProgress(traineeId, answer, session) {
+    await ensureAchievementDefinitions();
+    await transact(async database => {
+      await database.advisoryLock?.(`hookline:xp:${traineeId}`);
+      await addXp(database, traineeId, 'answer', answer.question_id, answer.correct ? 10 : 3, { dailyCap: 250 });
+      if (session.status === 'completed') {
+        await addXp(database, traineeId, 'session-completed', session.id, 25, { dailyCap: 250 });
+        if (session.challenge_id) {
+          await addXp(database, traineeId, 'challenge-completed', session.challenge_id, 25);
+          const path = LEARNING_PATHS.find(entry => entry.id === session.challenge_id);
+          if (path) {
+            const modules = rows(await database.from('learning_progress').select('module_id').eq('trainee_id', traineeId).limit(LIMIT));
+            const completed = new Set(modules.map(row => row.module_id));
+            if (path.modules.every(moduleId => completed.has(moduleId))) await addXp(database, traineeId, 'path-completed', path.id, 50);
+          }
+        }
+      }
+      await evaluateAchievements(database, traineeId);
+    });
+  }
+
+  async function progressionFor(traineeId, database = db) {
+    await ensureAchievementDefinitions(database);
+    const [transactions, achievementRows, unlockedRows, moduleRows, answerRows, sessionRows] = await all([
+      database.from('xp_transactions').sum('amount').eq('trainee_id', traineeId),
+      database.from('achievements').select('id,name,description,icon,xp_reward,active').order('id').limit(LIMIT),
+      database.from('trainee_achievements').select('achievement_id,unlocked_at').eq('trainee_id', traineeId).limit(LIMIT),
+      database.from('learning_progress').select('module_id,completed_at').eq('trainee_id', traineeId).limit(LIMIT),
+      database.from('answers').select('risk,correct,score,results,created_at').eq('trainee_id', traineeId).eq('deleted', false).limit(LIMIT),
+      database.from('sessions').select('status,challenge_id').eq('trainee_id', traineeId).eq('deleted', false).limit(LIMIT)
+    ]);
+    const xp = Number(transactions[0]?.total) || 0;
+    const level = levelFor(xp);
+    const unlockedAt = new Map(unlockedRows.map(row => [row.achievement_id, row.unlocked_at]));
+    const completedModules = new Set(moduleRows.map(row => row.module_id));
+    const completedSessions = sessionRows.filter(row => row.status === 'completed').length;
+    const completedChallengeIds = sessionRows.filter(row => row.status === 'completed' && row.challenge_id).map(row => row.challenge_id);
+    const donePaths = new Set(completedPathIds([...completedModules], completedChallengeIds));
+    const progressByAchievement = {
+      'first-investigation': { value: Math.min(1, answerRows.length), total: 1 },
+      'perfect-score': { value: Math.min(1, answerRows.filter(row => Number(row.score) === 100).length), total: 1 },
+      'phishing-spotter': { value: Math.min(5, answerRows.filter(row => row.risk === 'phish' && row.correct).length), total: 5 },
+      'link-detective': { value: answerRows.some(row => Array.isArray(row.results) && row.results.some(result => result.family === 'links' && result.found)) ? 1 : 0, total: 1 },
+      'email-analyst': { value: Math.min(1, completedSessions), total: 1 },
+      'social-engineer-hunter': { value: Math.min(3, answerRows.reduce((sum, row) => sum + (Array.isArray(row.results) ? row.results.filter(result => result.family === 'authority' && result.found).length : 0), 0)), total: 3 },
+      'five-challenges': { value: Math.min(5, completedSessions), total: 5 },
+      'ten-challenges': { value: Math.min(10, completedSessions), total: 10 },
+      'first-module': { value: Math.min(1, completedModules.size), total: 1 },
+      'first-path': { value: Math.min(1, donePaths.size), total: 1 },
+      'seven-day-streak': { value: Math.min(7, streakFrom(answerRows)), total: 7 },
+      'master-investigator': { value: donePaths.size, total: LEARNING_PATHS.length }
+    };
+    const achievements = achievementRows.map(row => ({
+      id: row.id, name: row.name, description: row.description, icon: row.icon, xpReward: Number(row.xp_reward) || 0,
+      active: row.active, unlockedAt: unlockedAt.get(row.id) || null,
+      progress: progressByAchievement[row.id] || { value: 0, total: 1 }
+    }));
+    const paths = LEARNING_PATHS.map(path => {
+      const completedModulesForPath = path.modules.filter(id => completedModules.has(id)).length;
+      const challengeCompleted = completedChallengeIds.includes(path.id);
+      const completed = completedModulesForPath + (challengeCompleted ? 1 : 0);
+      return {
+        id: path.id, completed, total: path.modules.length + 1,
+        completedModules: completedModulesForPath, challengeCompleted,
+        isComplete: donePaths.has(path.id)
+      };
+    });
+    return {
+      xp, level, achievements, completedModules: [...completedModules], paths,
+      completedPaths: donePaths.size, completedChallenges: completedSessions,
+      streak: streakFrom(answerRows)
+    };
+  }
+
+  function publicLearningModule(module, completed) {
+    return {
+      id: module.id, title: module.title, description: module.description, completed,
+      question: module.question, options: module.options.map(([id, label]) => ({ id, label }))
+    };
+  }
+
+  async function learningCatalog(request, url) {
+    let trainee = null;
+    if (presentedToken(request, url)) {
+      try { trainee = await actorFor(request, url); } catch { trainee = null; }
+    }
+    const progression = trainee ? await progressionFor(trainee.id) : null;
+    const complete = new Set(progression?.completedModules || []);
+    const modules = LEARNING_MODULES.map(module => publicLearningModule(module, complete.has(module.id)));
+    const moduleById = new Map(modules.map(module => [module.id, module]));
+    const paths = LEARNING_PATHS.map(path => {
+      const progress = progression?.paths.find(row => row.id === path.id);
+      return {
+        ...path,
+        modules: path.modules.map(id => moduleById.get(id)),
+        completedModules: progress?.completedModules || 0,
+        challengeCompleted: Boolean(progress?.challengeCompleted),
+        completedTasks: progress?.completed || 0,
+        taskCount: progress?.total || path.modules.length + 1,
+        isComplete: Boolean(progress?.isComplete),
+        progress: progress ? Math.round(progress.completed / progress.total * 100) : 0
+      };
+    });
+    return json({ paths, modules, levels: LEVELS, progression });
+  }
+
+  async function completeLearningModule(request) {
+    const body = await input(request, 2048);
+    const trainee = await actorFor(request);
+    const module = LEARNING_MODULES.find(entry => entry.id === body.moduleId);
+    if (!module || typeof body.choiceId !== 'string') fail('invalid_input', 400);
+    if (!module.options.some(([id]) => id === body.choiceId)) fail('invalid_input', 400);
+    if (body.choiceId !== module.answer) {
+      return json({ completed: false, correct: false, explanation: module.explanation });
+    }
+    await ensureAchievementDefinitions();
+    const result = await transact(async database => {
+      const inserted = rows(await database.from('learning_progress').insertIfAbsent({
+        trainee_id: trainee.id, module_id: module.id, completed_at: now()
+      }, { onConflict: 'trainee_id,module_id' }).select('module_id'));
+      if (inserted.length) await addXp(database, trainee.id, 'module-completed', module.id, 25);
+      const [progress, sessions] = await all([
+        database.from('learning_progress').select('module_id').eq('trainee_id', trainee.id).limit(LIMIT),
+        database.from('sessions').select('challenge_id,status').eq('trainee_id', trainee.id).eq('deleted', false).limit(LIMIT)
+      ]);
+      const done = new Set(progress.map(row => row.module_id));
+      const completedChallenges = new Set(sessions.filter(session => session.status === 'completed' && session.challenge_id).map(session => session.challenge_id));
+      for (const path of LEARNING_PATHS) {
+        if (path.modules.every(id => done.has(id)) && completedChallenges.has(path.id)) await addXp(database, trainee.id, 'path-completed', path.id, 50);
+      }
+      await evaluateAchievements(database, trainee.id);
+      return { duplicate: inserted.length === 0 };
+    });
+    const progression = await progressionFor(trainee.id);
+    return json({ completed: true, correct: true, duplicate: result.duplicate, explanation: module.explanation, progression });
   }
 
   // ---------- record, leaderboard and statistics ----------
@@ -671,12 +958,14 @@ export function application({ db, BackendError, rng = random }) {
     const todayKey = new Date().toISOString().slice(0, 10);
     const today = answers.filter(row => dayKey(row.created_at) === todayKey);
 
+    const progression = await progressionFor(trainee.id);
     return json({
       profile: profileOut(trainee),
       record: {
         points: trainee.points, answers: trainee.answers, correct: trainee.correct, accuracy: pct(trainee.correct, trainee.answers),
         avgScore: trainee.answers ? Math.round(trainee.points / trainee.answers) : 0, sessionsCompleted: trainee.sessions_completed,
-        hintsUsed: trainee.hints_used, rank: rankIndex >= 0 ? rankIndex + 1 : null, rankedCount: ranked.length
+        hintsUsed: trainee.hints_used, rank: rankIndex >= 0 ? rankIndex + 1 : null, rankedCount: ranked.length,
+        xp: progression.xp, level: progression.level
       },
       families: familyTotals(answers),
       themes: themeStats(answers, metaById),
@@ -686,7 +975,8 @@ export function application({ db, BackendError, rng = random }) {
       streak,
       daily: { answers: today.length, correct: today.filter(row => row.correct).length, goal: 10 },
       activeSession: active ? sessionSummary(active) : null,
-      sessions: sessions.map(sessionSummary)
+      sessions: sessions.map(sessionSummary),
+      progression
     });
   }
 
@@ -695,12 +985,29 @@ export function application({ db, BackendError, rng = random }) {
     if (presentedToken(request, url)) {
       try { viewer = (await actorFor(request, url)).id; } catch { viewer = null; }
     }
-    const list = rows(await db.from('trainees').select('id,display_name,department,points,answers,correct,sessions_completed,is_demo,created_at').eq('deleted', false).limit(LIMIT));
+    const [list, transactions, answerRows] = await all([
+      db.from('trainees').select('id,display_name,department,points,answers,correct,sessions_completed,is_demo,created_at').eq('deleted', false).limit(LIMIT),
+      db.from('xp_transactions').sum('amount', 'trainee_id').limit(LIMIT),
+      db.from('answers').select('trainee_id,created_at').eq('deleted', false).order('created_at', { ascending: false }).limit(LIMIT)
+    ]);
+    const xpByTrainee = new Map();
+    for (const row of transactions) xpByTrainee.set(row.trainee_id, Number(row.total) || 0);
+    const answersByTrainee = new Map();
+    for (const row of answerRows) {
+      const listForTrainee = answersByTrainee.get(row.trainee_id) || [];
+      listForTrainee.push(row);
+      answersByTrainee.set(row.trainee_id, listForTrainee);
+    }
     const ranked = list.filter(row => row.answers > 0).sort(compareTrainees);
     const person = (row, i) => ({
       rank: i + 1, name: row.display_name, department: row.department, points: row.points, answers: row.answers,
       accuracy: pct(row.correct, row.answers), avgScore: row.answers ? Math.round(row.points / row.answers) : 0,
-      sessions: row.sessions_completed, demo: row.is_demo, you: isUuid(viewer) && row.id === viewer
+      sessions: row.sessions_completed, completedChallenges: row.sessions_completed,
+      xp: xpByTrainee.get(row.id) || 0,
+      level: levelFor(xpByTrainee.get(row.id) || 0).title,
+      levelNumber: levelFor(xpByTrainee.get(row.id) || 0).level,
+      streak: streakFrom(answersByTrainee.get(row.id) || []),
+      demo: row.is_demo, you: isUuid(viewer) && row.id === viewer
     });
     const youIndex = isUuid(viewer) ? ranked.findIndex(row => row.id === viewer) : -1;
     return json({
@@ -819,6 +1126,11 @@ export function application({ db, BackendError, rng = random }) {
     });
   }
 
+  async function health() {
+    if (typeof db.health === 'function') await db.health();
+    return json({ ok: true });
+  }
+
   // ---------- administration ----------
 
   async function adminBody(request) {
@@ -827,9 +1139,11 @@ export function application({ db, BackendError, rng = random }) {
     if (!expected) fail('admin_not_configured', 503);
     const key = typeof body.key === 'string' ? body.key.trim() : '';
     if (!key || !safeEqual(key, expected)) {
+      rateLimit(request, 'admin', 8, 15 * 60 * 1000);
       await sleep(250);
       fail('invalid_admin_key', 401);
     }
+    sensitiveAttempts.delete(`admin:${requestAddress(request)}`);
     return body;
   }
 
@@ -1042,7 +1356,13 @@ export function application({ db, BackendError, rng = random }) {
         display_name: cleanName(body.displayName), email: cleanEmail(body.email),
         department: cleanDepartment(body.department, config, trainee.department), updated_at: now()
       };
-      rows(await db.from('trainees').update(change).eq('id', trainee.id).select('id'));
+      await transact(async database => {
+        await database.advisoryLock?.(`hookline:trainee-email:${change.email}`);
+        const clash = rows(await database.from('trainees').select('id').eq('email', change.email).eq('deleted', false).limit(50))
+          .find(row => row.id !== trainee.id);
+        if (clash) fail('email_taken', 409);
+        rows(await database.from('trainees').update(change).eq('id', trainee.id).select('id'));
+      });
       return json({ trainee: traineeOut({ ...trainee, ...change }) });
     },
 
@@ -1105,6 +1425,37 @@ export function application({ db, BackendError, rng = random }) {
       return json({ settings });
     },
 
+    async 'achievements/list'() {
+      await ensureAchievementDefinitions();
+      const definitions = rows(await db.from('achievements').select('id,name,description,icon,xp_reward,active,updated_at').order('id').limit(100));
+      const unlocked = rows(await db.from('trainee_achievements').select('achievement_id').limit(LIMIT));
+      const counts = new Map();
+      for (const row of unlocked) counts.set(row.achievement_id, (counts.get(row.achievement_id) || 0) + 1);
+      return json({ achievements: definitions.map(row => ({
+        id: row.id, name: row.name, description: row.description, icon: row.icon,
+        xpReward: Number(row.xp_reward) || 0, active: row.active, unlocks: counts.get(row.id) || 0,
+        updatedAt: row.updated_at
+      })) });
+    },
+
+    async 'achievements/save'(body) {
+      if (typeof body.id !== 'string' || !ACHIEVEMENTS.some(entry => entry.id === body.id)) fail('invalid_input', 400);
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const description = typeof body.description === 'string' ? body.description.trim() : '';
+      const iconName = typeof body.icon === 'string' ? body.icon.trim() : '';
+      const xpReward = Number(body.xpReward);
+      if (!name || name.length > 60 || !description || description.length > 220
+        || !/^[a-z0-9_-]{1,24}$/i.test(iconName) || !Number.isInteger(xpReward) || xpReward < 0 || xpReward > 500
+        || typeof body.active !== 'boolean') {
+        return json({ error: 'invalid_achievement', details: ['Check the name, description, icon, XP reward and active state.'] }, 422);
+      }
+      const changed = rows(await db.from('achievements').update({
+        name, description, icon: iconName, xp_reward: xpReward, active: body.active, updated_at: now()
+      }).eq('id', body.id).select('id'));
+      if (!changed.length) fail('not_found', 404);
+      return json({ id: body.id, name, description, icon: iconName, xpReward, active: body.active });
+    },
+
     async export() {
       const [answers, trainees, questions, sessions] = await all([
         db.from('answers').select('session_id,trainee_id,question_id,risk,verdict,correct,score,hint_used,indicators_total,indicators_found,false_flags,duration_ms,created_at')
@@ -1140,7 +1491,7 @@ export function application({ db, BackendError, rng = random }) {
   // ---------- router ----------
 
   const ROUTES = {
-    '/api/health': { GET: () => json({ ok: true }) },
+    '/api/health': { GET: () => health() },
     '/api/config': { GET: () => publicConfig() },
     '/api/auth/register': { POST: request => register(request) },
     '/api/auth/login': { POST: request => login(request) },
@@ -1148,6 +1499,8 @@ export function application({ db, BackendError, rng = random }) {
     '/api/auth/session': { GET: (request, url) => accountSession(request, url) },
     '/api/profile': { POST: request => saveProfile(request) },
     '/api/me': { GET: (request, url) => me(request, url) },
+    '/api/learning': { GET: (request, url) => learningCatalog(request, url) },
+    '/api/learning/complete': { POST: request => completeLearningModule(request) },
     '/api/sessions': { POST: request => createSession(request) },
     '/api/leaderboard': { GET: (request, url) => leaderboard(request, url) },
     '/api/stats': { GET: () => publicStats() }

@@ -10,28 +10,25 @@ Hookline is a phishing-awareness training lab. Learners inspect fictional email/
 - `db/schema.sql` — database schema; run this once in the Neon SQL Editor
 - `dev/` — mock server and automated validation
 
-## Deploy without a local terminal
+## Existing repository and deployment
 
-1. Upload this project to a GitHub repository named `hookline` (keep the folder contents at the repository root; do not upload the ZIP itself).
-2. In Vercel, choose **Add New → Project**, import the `hookline` GitHub repository, and deploy with the detected defaults. The frontend is served from `public/` and the API is handled by `api/`.
-3. In Neon, open the `production` branch and use **SQL Editor**. Paste and run the full contents of `db/schema.sql` once.
-4. In Vercel → Project → **Settings → Environment Variables**, add:
-   - `DATABASE_URL` = Neon pooled connection string (keep the password private)
-   - `ADMIN_KEY` = a long, unique secret you create
-5. Redeploy from Vercel after adding environment variables.
-6. Test the live site: register a learner, log in, start a training session, request a hint, submit an answer, and view the leaderboard.
+The connected GitHub repository is [`yashurao4550/hookline`](https://github.com/yashurao4550/hookline). The Vercel application lives in its `hookline-vercel/` directory. Keep using that repository and the existing Vercel project; do not upload a replacement project or create a second project. Confirm Vercel's Root Directory is `hookline-vercel` and its output directory is `public`.
 
-Never put `DATABASE_URL` or `ADMIN_KEY` in frontend files, GitHub, screenshots, or chat messages. Do not commit `.env.local`.
+Before deploying a backend change, apply the additive SQL in `db/migrations/001_learning_progress.sql` to the existing Neon `production` branch. `db/schema.sql` includes the same idempotent migration for a fresh database and can be run safely on an existing installation. The migration preserves trainee/session records and adds unique keys for verified progression rewards. Existing duplicate legacy emails are preserved; registration serializes on a normalized email and the unique index is added when legacy data permits it.
+
+The existing Vercel project must have server-only `DATABASE_URL` (Neon pooled URL for `production`) and `ADMIN_KEY` environment variables. If either is missing, the API returns a stable configuration error; neither value belongs in frontend files, GitHub, screenshots, or chat. Redeploy through the existing Git connection after applying the migration and confirming the environment settings.
+
+The old documented Qoder URL is not the Vercel deployment. Do not treat its health check as proof that Vercel or Neon is connected.
 
 ## Local checks
 
-Requires Node.js 20+ and npm. Run `npm install`, then `npm run build`. The build command checks JavaScript syntax, validates the authored question bank, and runs the API contract suite against the included in-memory mock. These mock tests do **not** prove that Neon or a live Vercel deployment is connected.
+Requires Node.js 20+ and npm. Run `npm install`, then `npm run build`. The build command checks JavaScript syntax, validates all 36 authored scenarios, and runs the API contract suite against the included in-memory mock, including progression reward/idempotency checks. These mock tests do **not** prove that Neon or a live Vercel deployment is connected.
 
 For a local frontend/mock preview, run `npm run dev` and open the URL printed by the server.
 
 ## Database and Realtime
 
-The existing Hookline application uses normal request/response API calls and PostgreSQL persistence. It does not currently implement a live subscription feature, so Neon Realtime is not falsely presented as integrated. The production app can be deployed with Postgres first; Realtime can be added later when a concrete live-update feature (for example, live leaderboard refresh) is implemented and tested.
+The application uses normal request/response API calls and PostgreSQL persistence. Neon Realtime is provisioned but is not currently integrated; the leaderboard and activity views refresh through normal API requests.
 
 
 ## Current deployment notes
