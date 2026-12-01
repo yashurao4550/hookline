@@ -6,7 +6,9 @@ This is the build spec. Give it to another AI together with:
 - `docs/hookline-backend.md` — backend only (`functions/`, `db/schema.sql`, `dev/`), ~4.6k lines, if the AI only needs to rebuild the server,
 - the files directly from the repo, if the AI can read a workspace.
 
-The API contract is defined by `dev/api-test.mjs` (101 checks). A rebuild is "done" when those
+> **Historical specification:** this document predates the Vercel/Neon adapter and persistent learning progression. The current app remains a vanilla ES-module SPA, but deployment details are in `README.md`/`DEPLOYMENT_GUIDE.md`, PostgreSQL behavior is in `functions/vercel-backend.mjs`, and the current additive progression migration is `db/migrations/001_learning_progress.sql`. Preserve the live API contract described here while accounting for the added `/api/learning` endpoints and `challengeId` session metadata.
+
+The original API contract is defined by `dev/api-test.mjs` (101 checks); the current suite retains those checks and adds progression/room coverage (123 total). A rebuild is "done" when those
 checks pass against the new backend and the frontend works unchanged against it.
 
 ---
@@ -236,7 +238,7 @@ time, as `built_in: false`. `admin questions/restore` re-seeds missing/deleted b
 
 - `dev/server.mjs` implements the adapter with an in-memory `MockDb`, serves `web/` statically,
   forwards both auth headers, uses admin key `test-key` **in dev only**.
-- `dev/api-test.mjs` is the contract: 101 checks covering auth, sessions, scoring, stats, admin,
+- `dev/api-test.mjs` is the contract: the original 101 checks covering auth, sessions, scoring, stats, admin,
   caps and error codes. Port these to your stack — they are cheaper to port than to rewrite.
 - `dev/validate-bank.mjs` must print `36 questions · 0 invalid` and no `✗` lines.
 
@@ -296,12 +298,12 @@ Modes (must match): `easy` (free hints, penalty ×0), `intermediate` (×1, defau
 > `{error:"code"}`, deterministic server-side scoring exactly as in `scoreAnswer`. The admin
 > passcode is the server env var `ADMIN_KEY`; never hardcode or print it. Every simulated
 > address/link must use reserved `*.example` domains. Escape all dynamic HTML with `esc()`.
-> Acceptance: `dev/api-test.mjs` passes 101/101 and `dev/validate-bank.mjs` reports 36 questions,
+> Acceptance: `dev/api-test.mjs` passes all 123 current checks and `dev/validate-bank.mjs` reports 36 questions,
 > 0 invalid.
 
 **B. Backend only, same contract**
 
-> Here is `hookline-backend.md` — the backend source and its 101-check contract. Rebuild the
+> Here is `hookline-backend.md` — the backend source and its original 101-check contract. Preserve those checks and the current 123-check suite. Rebuild the
 > backend on <stack> preserving every route, request/response shape, status code, body cap,
 > scoring formula, token model (PBKDF2 180k + opaque token stored as SHA-256, 30-day expiry),
 > admin passcode gate (`ADMIN_KEY` env, constant-time compare, 250 ms delay, 401/503) and
@@ -322,7 +324,7 @@ Modes (must match): `easy` (free hints, penalty ×0), `intermediate` (×1, defau
 ## 6. Acceptance checklist
 
 - [ ] `dev/validate-bank.mjs` → `36 questions · 0 invalid`, no `!`/`✗` lines.
-- [ ] `dev/api-test.mjs` → `101/101 passing`.
+- [ ] `dev/api-test.mjs` → `123/123 passing` (including the original 101 checks).
 - [ ] Register → start a round in every mode → hint rules per mode → answer right/wrong →
       summary and totals correct.
 - [ ] Duplicate `sessionId` and duplicate answer both return the stored result (`duplicate: true`).

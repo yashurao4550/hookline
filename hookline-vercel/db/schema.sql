@@ -1,6 +1,6 @@
 CREATE SCHEMA IF NOT EXISTS app;
 
-CREATE TABLE app.attempts (
+CREATE TABLE IF NOT EXISTS app.attempts (
   id uuid PRIMARY KEY,
   trainee_id uuid NOT NULL,
   display_name text NOT NULL,
@@ -16,11 +16,11 @@ CREATE TABLE app.attempts (
   duration_ms integer NOT NULL,
   created_at timestamptz NOT NULL
 );
-CREATE INDEX attempts_created_at_idx ON app.attempts (created_at);
-CREATE INDEX attempts_trainee_created_idx ON app.attempts (trainee_id, created_at);
-CREATE INDEX attempts_scenario_idx ON app.attempts (scenario_id);
+CREATE INDEX IF NOT EXISTS attempts_created_at_idx ON app.attempts (created_at);
+CREATE INDEX IF NOT EXISTS attempts_trainee_created_idx ON app.attempts (trainee_id, created_at);
+CREATE INDEX IF NOT EXISTS attempts_scenario_idx ON app.attempts (scenario_id);
 
-CREATE TABLE app.trainees (
+CREATE TABLE IF NOT EXISTS app.trainees (
   id uuid PRIMARY KEY,
   display_name text NOT NULL,
   email text NOT NULL,
@@ -43,18 +43,36 @@ CREATE TABLE app.trainees (
   password_salt text NULL,
   password_iterations integer NULL
 );
-CREATE INDEX trainees_email_idx ON app.trainees (email);
+CREATE INDEX IF NOT EXISTS trainees_email_idx ON app.trainees (email);
 
-CREATE TABLE app.auth_tokens (
+-- A normalized partial unique index protects active accounts. Older deployments can contain
+-- duplicate legacy records; never delete or rewrite them during deployment. Registration also
+-- serializes by normalized email, so it remains safe while an operator reviews any duplicates.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM app.trainees
+    WHERE deleted = false AND btrim(email) <> ''
+    GROUP BY lower(btrim(email))
+    HAVING count(*) > 1
+  ) THEN
+    CREATE UNIQUE INDEX IF NOT EXISTS trainees_email_active_uidx
+      ON app.trainees (lower(btrim(email)))
+      WHERE deleted = false AND btrim(email) <> '';
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS app.auth_tokens (
   token_hash text PRIMARY KEY,
   trainee_id uuid NOT NULL,
   created_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL,
   revoked boolean NOT NULL
 );
-CREATE INDEX auth_tokens_trainee_idx ON app.auth_tokens (trainee_id);
+CREATE INDEX IF NOT EXISTS auth_tokens_trainee_idx ON app.auth_tokens (trainee_id);
 
-CREATE TABLE app.sessions (
+CREATE TABLE IF NOT EXISTS app.sessions (
   id uuid PRIMARY KEY,
   trainee_id uuid NOT NULL,
   status text NOT NULL,
@@ -71,12 +89,15 @@ CREATE TABLE app.sessions (
   created_at timestamptz NOT NULL DEFAULT now(),
   completed_at timestamptz NULL,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  mode text NULL
+  mode text NULL,
+  challenge_id text NULL
 );
-CREATE INDEX sessions_trainee_idx ON app.sessions (trainee_id, created_at);
-CREATE INDEX sessions_created_idx ON app.sessions (created_at);
+ALTER TABLE app.sessions ADD COLUMN IF NOT EXISTS challenge_id text;
+CREATE INDEX IF NOT EXISTS sessions_trainee_idx ON app.sessions (trainee_id, created_at);
+CREATE INDEX IF NOT EXISTS sessions_created_idx ON app.sessions (created_at);
+CREATE INDEX IF NOT EXISTS sessions_challenge_idx ON app.sessions (trainee_id, challenge_id) WHERE challenge_id IS NOT NULL;
 
-CREATE TABLE app.answers (
+CREATE TABLE IF NOT EXISTS app.answers (
   id text PRIMARY KEY,
   session_id uuid NOT NULL,
   trainee_id uuid NOT NULL,
@@ -96,12 +117,12 @@ CREATE TABLE app.answers (
   deleted boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX answers_trainee_idx ON app.answers (trainee_id, created_at);
-CREATE INDEX answers_session_idx ON app.answers (session_id);
-CREATE INDEX answers_created_idx ON app.answers (created_at);
-CREATE INDEX answers_question_idx ON app.answers (question_id);
+CREATE INDEX IF NOT EXISTS answers_trainee_idx ON app.answers (trainee_id, created_at);
+CREATE INDEX IF NOT EXISTS answers_session_idx ON app.answers (session_id);
+CREATE INDEX IF NOT EXISTS answers_created_idx ON app.answers (created_at);
+CREATE INDEX IF NOT EXISTS answers_question_idx ON app.answers (question_id);
 
-CREATE TABLE app.questions (
+CREATE TABLE IF NOT EXISTS app.questions (
   id text PRIMARY KEY,
   title text NOT NULL,
   theme text NOT NULL,
@@ -116,8 +137,50 @@ CREATE TABLE app.questions (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE app.settings (
+CREATE TABLE IF NOT EXISTS app.settings (
   id text PRIMARY KEY,
   config jsonb NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Progression tables are additive; existing learner/session records remain untouched.
+CREATE TABLE IF NOT EXISTS app.achievements (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  description text NOT NULL,
+  icon text NOT NULL DEFAULT 'award',
+  xp_reward integer NOT NULL DEFAULT 0 CHECK (xp_reward >= 0),
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS app.trainee_achievements (
+  trainee_id uuid NOT NULL,
+  achievement_id text NOT NULL,
+  unlocked_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (trainee_id, achievement_id)
+);
+CREATE INDEX IF NOT EXISTS trainee_achievements_trainee_idx
+  ON app.trainee_achievements (trainee_id, unlocked_at DESC);
+
+CREATE TABLE IF NOT EXISTS app.xp_transactions (
+  id uuid PRIMARY KEY,
+  trainee_id uuid NOT NULL,
+  source_type text NOT NULL,
+  source_id text NOT NULL,
+  amount integer NOT NULL CHECK (amount >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (trainee_id, source_type, source_id)
+);
+CREATE INDEX IF NOT EXISTS xp_transactions_trainee_idx
+  ON app.xp_transactions (trainee_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS app.learning_progress (
+  trainee_id uuid NOT NULL,
+  module_id text NOT NULL,
+  completed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (trainee_id, module_id)
+);
+CREATE INDEX IF NOT EXISTS learning_progress_trainee_idx
+  ON app.learning_progress (trainee_id, completed_at DESC);

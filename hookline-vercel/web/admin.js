@@ -10,6 +10,7 @@ const TABS = [
   ['questions', 'Questions', 'subject'],
   ['trainees', 'Trainees', 'users'],
   ['sessions', 'Sessions', 'clock'],
+  ['achievements', 'Achievements', 'award'],
   ['settings', 'Settings', 'lock']
 ];
 let editor = null;
@@ -33,7 +34,6 @@ async function adminCall(action, body = {}) {
   } catch (error) {
     if (error.code === 'invalid_admin_key') {
       state.admin.key = '';
-      try { sessionStorage.removeItem('hookline.adminKey'); } catch { /* ignore */ }
       lockScreen('That passcode did not match. Try again.');
     }
     throw error;
@@ -67,12 +67,13 @@ function lockScreen(message = '') {
       <span class="lock-ico">${icon('lock')}</span>
       <p class="eyebrow">Administration</p>
       <h1>Admin console</h1>
-      <p class="muted">Enter the ADMIN_KEY passcode for this site. It is kept in this browser tab only and never sent anywhere else.</p>
+      <p class="muted">Enter the site admin passcode. It stays in memory only while this console is unlocked and is sent only to the protected server API.</p>
       ${message ? note(message) : ''}
       <form id="admin-lock-form" class="stack">
-        <label class="field">
+        <label class="field has-password-toggle">
           <span>Passcode</span>
           <input name="key" type="password" autocomplete="current-password" required placeholder="ADMIN_KEY" autofocus>
+          <button class="password-toggle" type="button" data-admin-password-toggle>Show</button>
         </label>
         <button class="btn btn-primary btn-lg" type="submit">Unlock console${icon('arrowRight')}</button>
       </form>
@@ -90,13 +91,23 @@ function lockScreen(message = '') {
     try {
       state.admin.key = key;
       state.admin.data = await adminCall('overview');
-      try { sessionStorage.setItem('hookline.adminKey', key); } catch { /* storage blocked */ }
       state.admin.tab = 'overview';
       toast('Admin console unlocked.', 'success');
       dashboard();
     } catch (error) {
-      if (error.code !== 'invalid_admin_key') lockScreen(apiMessage(error));
+      if (error.code !== 'invalid_admin_key') {
+        state.admin.key = '';
+        lockScreen(apiMessage(error));
+      }
     }
+  });
+  const keyInput = $('#admin-lock-form input[name="key"]');
+  $('[data-admin-password-toggle]')?.addEventListener('click', event => {
+    const show = keyInput.type === 'password';
+    keyInput.type = show ? 'text' : 'password';
+    event.currentTarget.textContent = show ? 'Hide' : 'Show';
+    event.currentTarget.setAttribute('aria-label', `${show ? 'Hide' : 'Show'} passcode`);
+    keyInput.focus();
   });
 }
 
@@ -124,7 +135,6 @@ async function dashboard() {
 
   $('#admin-lock-btn').addEventListener('click', () => {
     state.admin.key = '';
-    try { sessionStorage.removeItem('hookline.adminKey'); } catch { /* ignore */ }
     toast('Console locked.');
     lockScreen();
   });
@@ -147,6 +157,7 @@ async function loadTab(tab) {
     else if (tab === 'questions') await paintQuestions(body);
     else if (tab === 'trainees') await paintTrainees(body);
     else if (tab === 'sessions') await paintSessions(body);
+    else if (tab === 'achievements') await paintAchievements(body);
     else await paintSettings(body);
   } catch (error) {
     if (!state.admin.key) return;
@@ -637,6 +648,47 @@ function showSessionDetail({ session, trainee }) {
   };
 }
 
+async function paintAchievements(body) {
+  const data = await adminCall('achievements/list');
+  body.innerHTML = `
+  <section class="card">
+    <header class="card-head"><div><p class="eyebrow">Progression system</p><h2>Achievement definitions</h2></div><span class="chip chip-blue">${data.achievements.length} badges</span></header>
+    <p class="muted">Edit the learner-facing badge label and reward. Unlock conditions remain server-verified and cannot be changed from the browser.</p>
+    <div class="admin-achievement-list">
+      ${data.achievements.map(item => `<form class="admin-achievement" data-achievement-form="${esc(item.id)}">
+        <div class="admin-achievement-head"><span class="badge-icon">${icon(item.icon)}</span><div><b>${esc(item.name)}</b><small>${item.unlocks} learner${item.unlocks === 1 ? '' : 's'} unlocked</small></div></div>
+        <label class="field"><span>Name</span><input name="name" maxlength="60" value="${esc(item.name)}" required></label>
+        <label class="field"><span>Description</span><input name="description" maxlength="220" value="${esc(item.description)}" required></label>
+        <div class="field-grid two">
+          <label class="field"><span>Icon key</span><input name="icon" maxlength="24" value="${esc(item.icon)}" required></label>
+          <label class="field"><span>XP reward</span><input name="xpReward" type="number" min="0" max="500" value="${item.xpReward}" required></label>
+        </div>
+        <label class="admin-achievement-active"><input name="active" type="checkbox" ${item.active ? 'checked' : ''}><span>Available to learners</span></label>
+        <button class="btn btn-ghost btn-sm" type="submit">Save definition</button>
+      </form>`).join('')}
+    </div>
+  </section>`;
+  for (const form of $$('[data-achievement-form]', body)) {
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const button = form.querySelector('[type="submit"]');
+      button.disabled = true;
+      try {
+        await adminCall('achievements/save', {
+          id: form.dataset.achievementForm, name: String(data.get('name') || ''), description: String(data.get('description') || ''),
+          icon: String(data.get('icon') || ''), xpReward: Number(data.get('xpReward')), active: data.get('active') === 'on'
+        });
+        toast('Achievement definition saved.', 'success');
+        await paintAchievements(body);
+      } catch (error) {
+        toast(apiMessage(error), 'error');
+        button.disabled = false;
+      }
+    });
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Settings                                                            */
 /* ------------------------------------------------------------------ */
@@ -654,7 +706,7 @@ async function paintSettings(body) {
           <small>One per line, 2–40 characters each. Trainees choose from this list.</small>
         </label>
         <div class="field-grid two">
-          <label class="field"><span>Questions per session</span><input name="sessionLength" type="number" min="3" max="10" value="${settings.sessionLength}"></label>
+          <label class="field"><span>Questions per session</span><input name="sessionLength" type="number" min="3" max="20" value="${settings.sessionLength}"></label>
           <label class="field"><span>Hint penalty</span><input name="hintPenalty" type="number" min="0" max="50" value="${settings.hintPenalty}"><small>Points removed from an answer when a hint is used.</small></label>
         </div>
         <button class="btn btn-primary" type="submit">Save settings${icon('check')}</button>

@@ -2,20 +2,19 @@
 //   ELECTRON_RUN_AS_NODE=1 <electron> dev/api-test.mjs
 import assert from 'node:assert/strict';
 
-// Keep the mock test suite deterministic even when the hosting platform injects a real ADMIN_KEY.
-process.env.ADMIN_KEY = 'test-key';
-
 const project = (row, cols) => (cols === '*' || !cols
   ? JSON.parse(JSON.stringify(row))
   : Object.fromEntries(cols.split(',').map(col => [col, row[col.trim()]])));
 
 class Query {
   constructor(db, name, op, init = {}) {
-    this.db = db; this.name = name; this.op = op; this.filters = []; this.max = null; this.orderBy = null; this.cols = null;
+    this.db = db; this.name = name; this.op = op; this.filters = []; this.ranges = []; this.max = null; this.orderBy = null; this.cols = null;
     Object.assign(this, init);
   }
   select(cols) { this.cols = cols; return this; }
   eq(key, value) { this.filters.push([key, value]); return this; }
+  gte(key, value) { this.ranges.push([key, value]); return this; }
+  sum(column, groupBy = null) { this.sumColumn = column; this.groupBy = groupBy; return this; }
   order(col, { ascending = true } = {}) { this.orderBy = { col, ascending }; return this; }
   limit(n) { this.max = n; return this; }
   then(ok, bad) { return Promise.resolve(this.run()).then(ok, bad); }
@@ -31,7 +30,15 @@ class Query {
       table.push(copy);
       return { data: this.cols ? [project(copy, this.cols)] : [], error: null };
     }
-    let rows = table.filter(row => this.filters.every(([key, value]) => row[key] === value));
+    let rows = table.filter(row => this.filters.every(([key, value]) => row[key] === value)
+      && this.ranges.every(([key, value]) => String(row[key]) >= String(value)));
+    if (this.sumColumn) {
+      if (!this.groupBy) return { data: [{ total: rows.reduce((sum, row) => sum + (Number(row[this.sumColumn]) || 0), 0) }], error: null };
+      const groups = new Map();
+      for (const row of rows) groups.set(row[this.groupBy], (groups.get(row[this.groupBy]) || 0) + (Number(row[this.sumColumn]) || 0));
+      const data = [...groups].map(([value, total]) => ({ [this.groupBy]: value, total }));
+      return { data: this.max === null ? data : data.slice(0, this.max), error: null };
+    }
     if (this.op === 'update') {
       for (const row of rows) Object.assign(row, JSON.parse(JSON.stringify(this.patch)));
       return { data: this.cols ? rows.map(row => project(row, this.cols)) : [], error: null };
@@ -50,11 +57,18 @@ class Query {
 }
 
 class MockDb {
-  constructor() { this.tables = new Map(); }
+  constructor() { this.tables = new Map(); this.transactionTail = Promise.resolve(); }
   table(name) { if (!this.tables.has(name)) this.tables.set(name, []); return this.tables.get(name); }
+  advisoryLock() { return Promise.resolve(); }
+  transaction(work) {
+    const running = this.transactionTail.then(() => work(this));
+    this.transactionTail = running.then(() => undefined, () => undefined);
+    return running;
+  }
   from(name) {
     return {
-      select: cols => new Query(this, name, 'select', { cols }),
+        select: cols => new Query(this, name, 'select', { cols }),
+        sum: (column, groupBy) => new Query(this, name, 'select').sum(column, groupBy),
       insert: row => new Query(this, name, 'insert', { row }),
       insertIfAbsent: (row, opts) => new Query(this, name, 'insertIfAbsent', { row, opts }),
       update: patch => new Query(this, name, 'update', { patch })
@@ -92,7 +106,9 @@ async function call(method, path, body, token, headerName = 'authorization') {
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) : null };
 }
+let checks = 0;
 const ok = (label, condition, extra = '') => {
+  checks += 1;
   console.log(`${condition ? 'ok  ' : 'FAIL'}  ${label}${extra ? `  (${extra})` : ''}`);
   if (!condition) process.exitCode = 1;
 };
@@ -105,6 +121,11 @@ const config = await call('GET', '/api/config');
 ok('config seeds the bank', config.body.families.length === 6 && config.body.questionCount === undefined, 'bank total hidden');
 ok('config departments', config.body.departments.length === 11 && config.body.sessionLength === 10);
 ok('config exposes modes', config.body.modes.length === 5 && config.body.modes.some(mode => mode.exam));
+const catalog = await call('GET', '/api/learning');
+ok('learning catalog exposes eight real paths', catalog.body.paths.length === 8 && catalog.body.paths.every(path => path.modules.length === 2));
+ok('learning quiz does not expose correct answers', catalog.body.modules.every(module => !Object.hasOwn(module, 'answer') && module.options.length === 3));
+ok('all learning modules are uniquely mapped to paths', catalog.body.modules.length === 16
+  && new Set(catalog.body.paths.flatMap(path => path.modules.map(module => module.id))).size === 16);
 
 ok('register needs a valid email', (await call('POST', '/api/auth/register', { displayName: 'A B', email: 'nope', department: 'IT', password: 'longenough' })).body.error === 'invalid_email');
 ok('register rejects an unknown department', (await call('POST', '/api/auth/register', { displayName: 'A B', email: 'a@b.example', department: 'Nope', password: 'longenough' })).body.error === 'invalid_department');
@@ -115,6 +136,7 @@ ok('register normalises the profile', registered.body.profile.displayName === 'A
 ok('register stores onboarding', registered.body.profile.experience === 'some' && registered.body.profile.trainedBefore === 'never' && registered.body.profile.confidence === 2 && registered.body.profile.learningStyle === 'watch');
 ok('register never echoes the password', !/password|salt|hash/i.test(JSON.stringify(registered.body)));
 const traineeId = registered.body.profile.id;
+ok('learning completion requires an account', (await call('POST', '/api/learning/complete', { moduleId: 'safe-reporting', choiceId: 'report' })).status === 401);
 ok('account endpoints need a token', (await call('GET', '/api/me')).status === 401);
 ok('duplicate email refused', (await call('POST', '/api/auth/register', { displayName: 'Alex Again', email: 'alex.morgan@gmail.com', department: 'IT', password: 'another-pass' })).body.error === 'email_taken');
 const wrong = await call('POST', '/api/auth/login', { email: 'alex.morgan@gmail.com', password: 'wrong-password' });
@@ -139,8 +161,12 @@ let me = await call('GET', '/api/me', undefined, token);
 ok('me starts empty', me.body.record.answers === 0 && me.body.bank === undefined && me.body.streak === 0);
 
 const sessionId = crypto.randomUUID();
-const made = await call('POST', '/api/sessions', { sessionId }, token);
+const made = await call('POST', '/api/sessions', { sessionId, mode: 'intermediate', challengeId: 'fundamentals' }, token);
 ok('session created', made.status === 201 && made.body.session.items.length === 10);
+ok('challenge room is persisted on the session', made.body.session.challengeId === 'fundamentals');
+const roomItems = db.table('sessions').find(row => row.id === sessionId).items;
+ok('room scenarios emphasize the path skill', roomItems.some(item => partsOf(item.question).some(part => part.flag?.family === 'sender')));
+ok('unknown challenge room is rejected', (await call('POST', '/api/sessions', { sessionId: crypto.randomUUID(), challengeId: 'made-up-room' }, token)).status === 400);
 ok('session hides answers', made.body.session.items.every(item => item.reveal === null && item.hint === null));
 ok('session defaults to intermediate', made.body.session.mode === 'intermediate');
 const firstIds = db.table('sessions').find(row => row.id === sessionId).question_ids;
@@ -167,6 +193,7 @@ for (let index = 0; index < stored.items.length; index += 1) {
 }
 const done = await call('GET', `/api/sessions/${sessionId}`, undefined, token);
 ok('session completes', done.body.session.status === 'completed' && done.body.session.answered === 10 && done.body.session.scoreTotal === 990);
+ok('challenge reward is granted once on room completion', db.table('xp_transactions').filter(row => row.source_type === 'challenge-completed' && row.source_id === 'fundamentals').length === 1);
 ok('answer after completion refused', (await call('POST', `/api/sessions/${crypto.randomUUID()}/answer`, { index: 9, verdict: 'safe', flagged: [] }, token)).status === 404);
 
 me = await call('GET', '/api/me', undefined, token);
@@ -174,6 +201,27 @@ ok('me aggregates', me.body.record.answers === 10 && me.body.record.sessionsComp
 ok('me counts families', me.body.families.reduce((n, f) => n + f.total, 0) > 0);
 ok('me counts themes and channels', me.body.themes.length > 0 && me.body.channels.length === 2 && me.body.modes.some(mode => mode.id === 'intermediate'));
 ok('me counts streak and daily goal', me.body.streak === 1 && me.body.daily.answers === 10 && me.body.daily.goal === 10);
+ok('XP and levels are server-derived', me.body.progression.xp > 0 && me.body.progression.level.currentXp === me.body.progression.xp
+  && me.body.progression.level.level >= 1 && me.body.record.xp === me.body.progression.xp);
+ok('verified activity unlocks badges', me.body.progression.achievements.some(item => item.id === 'first-investigation' && item.unlockedAt)
+  && me.body.progression.achievements.some(item => item.id === 'perfect-score' && item.unlockedAt));
+const firstQuestionId = db.table('answers').find(row => row.id === `${sessionId}:0`).question_id;
+ok('answer XP is idempotent after resubmission', db.table('xp_transactions').filter(row => row.source_type === 'answer' && row.source_id === firstQuestionId).length === 1);
+const xpBeforeQuiz = me.body.progression.xp;
+const wrongQuiz = await call('POST', '/api/learning/complete', { moduleId: 'safe-reporting', choiceId: 'forward' }, token);
+ok('incorrect module check does not award progress', wrongQuiz.body.correct === false
+  && !(await call('GET', '/api/learning', undefined, token)).body.modules.find(module => module.id === 'safe-reporting').completed);
+const passedQuiz = await call('POST', '/api/learning/complete', { moduleId: 'safe-reporting', choiceId: 'report' }, token);
+ok('correct module check persists verified progress', passedQuiz.body.completed && passedQuiz.body.progression.completedModules.includes('safe-reporting'));
+const xpAfterQuiz = passedQuiz.body.progression.xp;
+ok('module and achievement XP are awarded once', xpAfterQuiz > xpBeforeQuiz);
+const repeatedQuiz = await call('POST', '/api/learning/complete', { moduleId: 'safe-reporting', choiceId: 'report' }, token);
+ok('repeating a completed module cannot farm XP', repeatedQuiz.body.duplicate && repeatedQuiz.body.progression.xp === xpAfterQuiz);
+const finishPath = await call('POST', '/api/learning/complete', { moduleId: 'verify-identity', choiceId: 'domain' }, token);
+ok('path requires both knowledge checks and its challenge room', finishPath.body.progression.completedPaths === 1
+  && finishPath.body.progression.paths.find(path => path.id === 'fundamentals').challengeCompleted
+  && finishPath.body.progression.achievements.some(item => item.id === 'first-path' && item.unlockedAt));
+ok('unearned master badge stays locked', !finishPath.body.progression.achievements.find(item => item.id === 'master-investigator').unlockedAt);
 
 const secondId = crypto.randomUUID();
 await call('POST', '/api/sessions', { sessionId: secondId }, token);
@@ -185,8 +233,10 @@ await call('POST', '/api/sessions', { sessionId: thirdId }, token);
 const abandoned = db.table('sessions').find(row => row.id === secondId);
 ok('starting a new session closes the old one', abandoned.status === 'abandoned' || abandoned.deleted === true);
 
+me = await call('GET', '/api/me', undefined, token);
 const board = await call('GET', '/api/leaderboard', undefined, token);
 ok('leaderboard ranks the trainee', board.body.people[0].you === true && board.body.people[0].rank === 1 && board.body.you.rank === 1);
+ok('leaderboard includes actual XP and levels', board.body.people[0].xp === me.body.progression.xp && typeof board.body.people[0].level === 'string');
 ok('leaderboard has departments', board.body.departments.length >= 1);
 ok('leaderboard hides emails', !JSON.stringify(board.body).includes('alex.morgan'));
 
@@ -204,6 +254,10 @@ const admin = body => call('POST', '/api/admin/overview', { key: 'test-key', ...
 const overview = await admin({});
 ok('admin overview', overview.status === 200 && overview.body.totals.answers === 10 && overview.body.recent.length === 2);
 ok('admin overview includes hardest', Array.isArray(overview.body.hardest));
+ok('admin achievement management is protected', (await call('POST', '/api/admin/achievements/list', {})).status === 401);
+const achievementAdmin = await call('POST', '/api/admin/achievements/list', { key: 'test-key' });
+ok('admin can review achievement definitions', achievementAdmin.body.achievements.length >= 10
+  && achievementAdmin.body.achievements.some(item => item.id === 'first-investigation'));
 
 const list = await admin('x').then(() => call('POST', '/api/admin/questions/list', { key: 'test-key' }));
 ok('admin lists the bank and generated stock', list.body.questions.length >= 36 && list.body.missingBuiltIns === 0, `${list.body.questions.length} questions`);
@@ -296,4 +350,15 @@ const claimed = await call('POST', '/api/auth/register', { displayName: 'Legacy'
 ok('legacy record is secured by register', claimed.status === 200 && claimed.body.profile.id === legacyId && claimed.body.profile.displayName === 'Legacy Learner');
 ok('claimed legacy record can log in', (await call('POST', '/api/auth/login', { email: 'legacy@example.com', password: 'legacy-pass-1' })).body.profile.id === legacyId);
 
+const raceRegistrations = await Promise.all([
+  call('POST', '/api/auth/register', { displayName: 'Race Learner', email: 'race@example.com', department: 'IT', password: 'race-password-1' }),
+  call('POST', '/api/auth/register', { displayName: 'Race Learner Two', email: 'RACE@example.com', department: 'IT', password: 'race-password-2' })
+]);
+ok('concurrent normalized-email registrations create one account', raceRegistrations.filter(result => result.status === 200).length === 1
+  && raceRegistrations.filter(result => result.body.error === 'email_taken').length === 1
+  && db.table('trainees').filter(row => row.email.toLowerCase() === 'race@example.com' && !row.deleted).length === 1);
+const raceAccount = db.table('trainees').find(row => row.email.toLowerCase() === 'race@example.com' && !row.deleted);
+ok('registration test account is safely soft-deleted', (await call('POST', '/api/admin/trainees/delete', { key: 'test-key', id: raceAccount.id })).body.deleted === true);
+
 console.log('\ntables:', [...db.tables.entries()].map(([name, rows]) => `${name}=${rows.length}`).join(' '));
+console.log(`API checks executed: ${checks}`);
