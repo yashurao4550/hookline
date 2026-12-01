@@ -79,6 +79,17 @@ class Query {
       const result = await this.executor.query(sql, values);
       return { data: isoRows(result.rows), error: null };
     } catch (error) {
+      // Keep database diagnostics in server-side logs only; never return driver details or values
+      // to clients. These fields are enough to distinguish schema, permission and constraint
+      // failures without exposing learner data.
+      console.error('Hookline database query failed', {
+        table: this.table,
+        operation: this.op,
+        code: typeof error?.code === 'string' ? error.code : 'unknown',
+        relation: typeof error?.table === 'string' ? error.table : undefined,
+        column: typeof error?.column === 'string' ? error.column : undefined,
+        constraint: typeof error?.constraint === 'string' ? error.constraint : undefined
+      });
       const uniqueEmail = error.code === '23505' && error.constraint === 'trainees_email_active_uidx';
       const schemaMissing = ['42P01', '3F000', '42703'].includes(error.code);
       return { data: null, error: { code: uniqueEmail ? 'email_taken' : schemaMissing ? 'database_schema_not_ready' : 'database_unavailable', status: uniqueEmail ? 409 : 503 } };
