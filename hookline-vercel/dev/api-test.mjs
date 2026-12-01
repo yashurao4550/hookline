@@ -76,6 +76,9 @@ class MockDb {
   }
 }
 
+// Vercel runs build checks with project environment variables present. Keep the mock's
+// admin secret deterministic so a production ADMIN_KEY cannot override test credentials.
+process.env.ADMIN_KEY = 'test-key';
 globalThis.Deno = { env: { get: name => (name === 'ADMIN_KEY' ? 'test-key' : undefined) } };
 
 const { application } = await import('../functions/routes.mjs');
