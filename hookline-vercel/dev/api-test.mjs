@@ -2,6 +2,9 @@
 //   ELECTRON_RUN_AS_NODE=1 <electron> dev/api-test.mjs
 import assert from 'node:assert/strict';
 
+// Keep the mock test suite deterministic even when the hosting platform injects a real ADMIN_KEY.
+process.env.ADMIN_KEY = 'test-key';
+
 const project = (row, cols) => (cols === '*' || !cols
   ? JSON.parse(JSON.stringify(row))
   : Object.fromEntries(cols.split(',').map(col => [col, row[col.trim()]])));
