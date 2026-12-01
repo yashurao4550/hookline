@@ -1,0 +1,19 @@
+{
+  "name": "hookline",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node dev/build.mjs",
+    "dev": "node dev/server.mjs",
+    "test:bank": "node dev/validate-bank.mjs",
+    "test:api": "node dev/api-test.mjs",
+    "start:mock": "node dev/server.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
+}

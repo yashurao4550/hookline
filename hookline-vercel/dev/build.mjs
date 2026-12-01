@@ -1,0 +1,40 @@
+import { spawnSync } from 'node:child_process';
+import { readdirSync, statSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+const root = process.cwd();
+const required = [
+  'public/index.html', 'public/styles.css', 'public/app.js', 'public/core.js',
+  'api/app/[...path].js', 'functions/index.mjs', 'functions/routes.mjs',
+  'functions/vercel-backend.mjs', 'db/schema.sql', 'package.json', 'vercel.json'
+];
+const missing = required.filter(file => !existsSync(join(root, file)));
+if (missing.length) {
+  console.error('Missing required project files:', missing.join(', '));
+  process.exit(1);
+}
+
+function walk(dir) {
+  return readdirSync(dir).flatMap(name => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? walk(path) : path;
+  });
+}
+const jsFiles = ['api', 'functions', 'public', 'dev'].flatMap(dir => walk(join(root, dir)))
+  .filter(path => path.endsWith('.js') || path.endsWith('.mjs'));
+for (const file of jsFiles) {
+  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+  if (result.status !== 0) {
+    console.error(`Syntax check failed: ${file}\n${result.stderr}`);
+    process.exit(result.status || 1);
+  }
+}
+console.log(`Syntax check passed (${jsFiles.length} JavaScript files).`);
+for (const script of ['dev/validate-bank.mjs', 'dev/api-test.mjs']) {
+  const result = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.status !== 0) process.exit(result.status || 1);
+}
+console.log('\nHookline build checks passed.');
+console.log('Note: API contract tests use the included in-memory mock; they do not verify a live Neon database.');

@@ -1,0 +1,13 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "functions": {
+    "api/app/[...path].js": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/functions/v1/app", "destination": "/api/app" },
+    { "source": "/functions/v1/app/:path*", "destination": "/api/app/:path*" }
+  ]
+}

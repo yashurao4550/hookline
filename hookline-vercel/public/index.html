@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hookline — Cybersecurity Learning Lab</title>
+  <meta name="description" content="Practise spotting phishing in a safe simulation lab. Inspect fictional emails and texts, get a debrief after every answer, climb the leaderboard and track team learning analytics.">
+  <meta name="theme-color" content="#080d16">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#view">Skip to content</a>
+  <div class="sea" aria-hidden="true">
+    <span class="sea-glow sea-glow-a"></span>
+    <span class="sea-glow sea-glow-b"></span>
+    <span class="sea-grid"></span>
+  </div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#/home" aria-label="Hookline home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M16 3v13.5a5 5 0 0 0 10 0V12" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M24.5 12h3.4a2.6 2.6 0 0 1 0 5.2h-1.1" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M16 16.5V25a4 4 0 0 0 4 4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="16" cy="4.6" r="2.4" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>Hookline</strong>
+          <small>CYBERSECURITY LEARNING LAB</small>
+        </span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="#/home" data-nav="home">Home</a>
+        <a href="#/learn" data-nav="learn">Learn</a>
+        <a href="#/train" data-nav="train">Train</a>
+        <a href="#/leaderboard" data-nav="leaderboard">Leaderboard</a>
+        <a href="#/stats" data-nav="stats">Stats</a>
+      </nav>
+
+      <div class="account" id="account">
+        <a class="profile-chip" href="#/login" id="profile-chip" aria-label="Log in or create an account">
+          <span class="profile-avatar" id="profile-avatar">–</span>
+          <span class="profile-text">
+            <span class="profile-name" id="profile-name">Signed out</span>
+            <span class="profile-sub" id="profile-sub">Log in or create an account</span>
+          </span>
+        </a>
+        <button class="account-toggle" id="account-toggle" type="button" aria-expanded="false" aria-controls="account-menu" aria-label="Account menu" hidden>▾</button>
+        <div class="account-menu" id="account-menu" hidden>
+          <a href="#/records">Your record</a>
+          <a href="#/learn">Your plan</a>
+          <button type="button" id="account-logout">Log out</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="view" tabindex="-1" aria-live="polite"></main>
+
+    <footer class="footer">
+      <p><strong>Safe training sandbox.</strong> Every message, address, link, QR code and file here is fictional. Nothing connects, downloads, sends email or collects credentials.</p>
+      <p class="footer-meta">Hookline · simulated with reserved .example domains</p>
+    </footer>
+
+    <nav class="tabbar" aria-label="Quick navigation">
+      <a href="#/home" data-nav="home"><span class="tab-ico"></span>Home</a>
+      <a href="#/learn" data-nav="learn"><span class="tab-ico"></span>Learn</a>
+      <a href="#/train" data-nav="train"><span class="tab-ico"></span>Train</a>
+      <a href="#/leaderboard" data-nav="leaderboard"><span class="tab-ico"></span>Board</a>
+      <a href="#/stats" data-nav="stats"><span class="tab-ico"></span>Stats</a>
+      <a href="#/records" data-nav="records"><span class="tab-ico"></span>You</a>
+    </nav>
+  </div>
+
+  <dialog id="modal" class="modal" aria-label="Dialog"></dialog>
+
+  <dialog id="hint" class="hint-modal" aria-labelledby="hint-title">
+    <div class="hint-stage">
+      <div class="flip-card" id="flip-card">
+        <div class="flip-face flip-back">
+          <p class="eyebrow">Hint card</p>
+          <h2 id="hint-title">Read the hint</h2>
+          <p class="flip-rule">The card turns over once you say yes.</p>
+        </div>
+        <div class="flip-face flip-front">
+          <p class="eyebrow">Hint</p>
+          <p class="hint-text" id="hint-text"></p>
+          <div class="hint-foot">
+            <span class="hint-cost" id="hint-cost"></span>
+            <button class="btn btn-ghost btn-sm" type="button" data-close-hint>Back to the question</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast-region" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
