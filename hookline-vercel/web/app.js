@@ -335,7 +335,26 @@ async function homeView() {
   view.innerHTML = `
   <section class="hero">
     <img class="hero-art hero-network" src="./assets/cyber-network.jfif" alt="" aria-hidden="true" fetchpriority="low">
-    <img class="hero-art hero-fox" src="./assets/cyber-fox-emblem.svg" alt="" aria-hidden="true" fetchpriority="low">
+    <div class="hero-logo-stage" aria-hidden="true">
+      <span class="hero-logo-orbit"></span>
+      <div class="hero-logo-float">
+        <span class="hero-logo-halo"></span>
+        <div class="hero-logo-spin">
+          <div class="hero-logo-face hero-logo-front">
+            <picture>
+              <source srcset="./assets/hookline-3d-logo.webp" type="image/webp">
+              <img src="./assets/hookline-3d-logo.png" alt="" width="900" height="900" fetchpriority="high" decoding="async">
+            </picture>
+          </div>
+          <div class="hero-logo-face hero-logo-back">
+            <picture>
+              <source srcset="./assets/hookline-3d-logo.webp" type="image/webp">
+              <img src="./assets/hookline-3d-logo.png" alt="" width="900" height="900" loading="lazy" decoding="async">
+            </picture>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="hero-copy">
       <p class="eyebrow">${icon('spark')} Hookline · Cybersecurity Academy</p>
       <h1>Learn cyber security.<br>Level up for real.</h1>
@@ -499,6 +518,7 @@ async function homeView() {
       ${me.themes.length ? `<p class="chart-label">Verdict accuracy by phishing type</p>${themeBars(me.themes, { limit: 3, empty: 'Answer a few questions and your weakest types appear here.' })}` : '<p class="muted">Answer a session and your weakest phishing types appear here.</p>'}
     </article>` : ''}
   </section>`;
+  bindHeroLogo();
 }
 
 /* ------------------------------------------------------------------ */
@@ -2086,12 +2106,38 @@ function bindBackdropParallax() {
     frame = 0;
     const distance = Math.max(0, window.scrollY || 0);
     root.style.setProperty('--network-scroll-offset', `${Math.min(distance * 0.14, 360)}px`);
-    root.style.setProperty('--fox-scroll-offset', `${Math.min(distance * 0.055, 150)}px`);
+    root.style.setProperty('--emblem-scroll-offset', `${Math.min(distance * 0.02, 36)}px`);
   };
   window.addEventListener('scroll', () => {
     if (!frame) frame = window.requestAnimationFrame(update);
   }, { passive: true });
   update();
+}
+
+function bindHeroLogo() {
+  const stage = document.querySelector('.hero-logo-stage');
+  if (!stage || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const spin = stage.querySelector('.hero-logo-spin');
+  if (!spin) return;
+
+  let attempts = 0;
+  const attach = () => {
+    const animation = spin.getAnimations?.().find(item => item.animationName === 'hero-logo-turn');
+    if (!animation) {
+      if (attempts++ < 4) window.requestAnimationFrame(attach);
+      return;
+    }
+    const rate = value => {
+      if (typeof animation.updatePlaybackRate === 'function') animation.updatePlaybackRate(value);
+      else animation.playbackRate = value;
+    };
+    stage.addEventListener('mouseenter', () => rate(0.16));
+    stage.addEventListener('mouseleave', () => rate(1));
+    stage.addEventListener('pointerdown', () => rate(0.16));
+    stage.addEventListener('pointerup', () => rate(1));
+    stage.addEventListener('pointercancel', () => rate(1));
+  };
+  window.requestAnimationFrame(attach);
 }
 
 /* ------------------------------------------------------------------ */
