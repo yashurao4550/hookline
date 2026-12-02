@@ -335,7 +335,7 @@ async function homeView() {
   view.innerHTML = `
   <section class="hero">
     <img class="hero-art hero-network" src="./assets/cyber-network.jfif" alt="" aria-hidden="true" fetchpriority="low">
-    <img class="hero-art hero-fox" src="./assets/cyber-fox.jfif" alt="" aria-hidden="true" fetchpriority="low">
+    <img class="hero-art hero-fox" src="./assets/cyber-fox-emblem.svg" alt="" aria-hidden="true" fetchpriority="low">
     <div class="hero-copy">
       <p class="eyebrow">${icon('spark')} Hookline · Cybersecurity Academy</p>
       <h1>Learn cyber security.<br>Level up for real.</h1>
@@ -2075,6 +2075,10 @@ function bindBackdropParallax() {
   };
   updateViewportGutters();
   window.addEventListener('resize', updateViewportGutters, { passive: true });
+  if ('ResizeObserver' in window) {
+    const viewportObserver = new ResizeObserver(updateViewportGutters);
+    viewportObserver.observe(root);
+  }
   if (!artwork || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   let frame = 0;

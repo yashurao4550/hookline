@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 720" fill="none">
+  <defs>
+    <linearGradient id="gold" x1="142" y1="120" x2="578" y2="594" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F7DF9D"/>
+      <stop offset=".48" stop-color="#D9A94D"/>
+      <stop offset="1" stop-color="#A46F2A"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0" cy="0" r="1" gradientTransform="matrix(0 260 -260 0 360 354)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DDAF55" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#DDAF55" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softGlow" x="52" y="50" width="616" height="620" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="9" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+  <circle cx="360" cy="360" r="300" fill="url(#halo)"/>
+  <circle cx="360" cy="360" r="274" stroke="url(#gold)" stroke-opacity=".17" stroke-width="1.5"/>
+  <circle cx="360" cy="360" r="253" stroke="url(#gold)" stroke-opacity=".1" stroke-dasharray="3 15" stroke-width="2"/>
+  <g stroke="url(#gold)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m360 156 68 69 106-120-22 234c-9 76-62 143-152 216-90-73-143-140-152-216l-22-234 106 120 68-69Z" fill="#17130B" fill-opacity=".34" stroke-width="5"/>
+    <path d="m185 123 100 102-72 79-28-181ZM535 123 435 225l72 79 28-181Z" fill="#DDB15C" fill-opacity=".1" stroke-width="3"/>
+    <path d="M207 326c50-75 105-86 153-27 48-59 103-48 153 27l-48 106-105 94-105-94-48-106Z" fill="#DDB15C" fill-opacity=".09" stroke-width="3"/>
+    <path d="M244 350c30-32 60-34 91-7-23 28-52 36-86 23l-5-16ZM476 350c-30-32-60-34-91-7 23 28 52 36 86 23l5-16Z" fill="#F5D78D" fill-opacity=".18" stroke-width="3"/>
+    <path d="M360 363v34M316 424c29-24 59-24 88 0l-16 45-28 19-28-19-16-45Z" fill="#DDB15C" fill-opacity=".13" stroke-width="3"/>
+    <path d="m343 424 17-12 17 12-17 14-17-14ZM360 488v43m-51-81-34 18-20-13m156-5 34 18 20-13" stroke-width="3"/>
+    <path d="M175 330h-42l-24 25H74m471-25h42l24 25h35M194 386h-46l-26 25H91m435-25h46l26 25h31M222 442h-40l-22 22h-37m379-22h40l22 22h37" stroke-opacity=".78" stroke-width="2.5"/>
+    <path d="m279 229-40-48m202 48 40-48M245 305l-35 19m265-19 35 19M257 465l-39 34m245-34 39 34" stroke-opacity=".72" stroke-width="2"/>
+  </g>
+  <g fill="#F2CE7D">
+    <circle cx="74" cy="355" r="5"/><circle cx="646" cy="355" r="5"/>
+    <circle cx="91" cy="411" r="4"/><circle cx="629" cy="411" r="4"/>
+    <circle cx="123" cy="464" r="4"/><circle cx="597" cy="464" r="4"/>
+    <circle cx="239" cy="181" r="4"/><circle cx="481" cy="181" r="4"/>
+    <circle cx="218" cy="499" r="4"/><circle cx="502" cy="499" r="4"/>
+    <circle cx="360" cy="531" r="5"/>
+  </g>
+  <path d="M360 156v-52h52l23-23h43m-118 75v-27h-50l-23-23h-35M360 531v65h-45l-23 23h-40m108-88v65h45l23 23h40" stroke="url(#gold)" stroke-opacity=".62" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" filter="url(#softGlow)"/>
+</svg>

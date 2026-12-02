@@ -2291,11 +2291,13 @@ input, select, textarea { border-color:rgba(148,163,184,.24)!important; backgrou
 .ambient-fox {
   left:clamp(48px,17vw,280px);
   top:23vh;
-  width:clamp(760px,88vw,1280px);
-  opacity:.38;
+  width:clamp(420px,52vw,760px);
+  border:0!important;
+  border-radius:0!important;
+  opacity:.36;
   translate:0 var(--fox-scroll-offset,0px);
-  filter:sepia(.82) saturate(.92) hue-rotate(350deg) contrast(1.16) brightness(.78);
-  mask-image:radial-gradient(ellipse at 51% 49%,#000 16%,rgba(0,0,0,.78) 48%,transparent 78%);
+  filter:drop-shadow(0 0 42px rgba(225,177,83,.16));
+  mask-image:radial-gradient(ellipse at 50% 50%,#000 30%,rgba(0,0,0,.75) 61%,transparent 86%);
   animation:fox-orbit 168s linear infinite;
   z-index:2;
 }
@@ -2325,6 +2327,8 @@ body {
 .account-menu { background:rgba(17,15,11,.98); border-color:rgba(201,166,94,.2); }
 .hero {
   border-color:rgba(206,165,83,.21);
+  perspective:1300px;
+  transform-style:preserve-3d;
   background:linear-gradient(125deg,rgba(24,21,15,.97),rgba(13,12,10,.96) 58%,rgba(28,20,11,.93));
 }
 .hero::before { border-color:rgba(230,188,96,.15); box-shadow:0 0 0 42px rgba(230,188,96,.026),0 0 0 84px rgba(230,188,96,.018); }
@@ -2335,7 +2339,7 @@ body {
   z-index:0;
   pointer-events:none;
   background:url("./assets/cyber-vortex.png") 67% 50% / min(90vw,1180px) auto no-repeat;
-  opacity:.48;
+  opacity:.24;
   mix-blend-mode:screen;
   filter:sepia(1) saturate(1.15) hue-rotate(350deg) contrast(1.08) brightness(.8);
   mask-image:radial-gradient(ellipse at 67% 50%,#000 8%,rgba(0,0,0,.72) 39%,transparent 74%);
@@ -2364,13 +2368,13 @@ body {
   animation:network-orbit 54s ease-in-out infinite alternate;
 }
 .hero-fox {
-  top:-8%;
-  right:-15%;
-  width:92%;
-  opacity:.58;
+  top:-13%;
+  right:-5%;
+  width:clamp(380px,48vw,720px);
+  opacity:.72;
   translate:0 var(--fox-scroll-offset,0px);
-  filter:sepia(.9) saturate(.9) hue-rotate(350deg) contrast(1.12) brightness(.9);
-  mask-image:radial-gradient(ellipse at 50% 48%,#000 13%,rgba(0,0,0,.8) 46%,transparent 77%);
+  filter:drop-shadow(0 0 34px rgba(225,177,83,.2));
+  mask-image:radial-gradient(ellipse at 50% 50%,#000 35%,rgba(0,0,0,.8) 66%,transparent 87%);
   animation:fox-orbit 168s linear infinite;
 }
 .hero-copy,.hero-panel { z-index:2; }
@@ -2505,10 +2509,10 @@ input,select,textarea { border-color:rgba(207,181,124,.24)!important; background
 :focus-visible { outline-color:#f0ca78!important; }
 @media (max-width:760px) {
   .ambient-network { top:12vh; left:-180px; width:min(88vw,560px); opacity:.17; }
-  .ambient-fox { left:2vw; top:30vh; width:116vw; opacity:.2; }
+  .ambient-fox { left:8vw; top:27vh; width:84vw; opacity:.25; }
   .hero-network { top:14%; left:-44%; width:125%; opacity:.22; }
-  .hero-fox { top:3%; right:-48%; width:160%; opacity:.42; }
-  .hero::after { background-position:72% 42%; background-size:160vw auto; opacity:.28; }
+  .hero-fox { top:1%; right:-35%; width:min(128vw,620px); opacity:.56; }
+  .hero::after { background-position:72% 42%; background-size:160vw auto; opacity:.18; }
 }
 @media (max-width:560px) {
   .certificate-card,.certificate-empty { align-items:flex-start; flex-wrap:wrap; }
