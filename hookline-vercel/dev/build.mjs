@@ -5,6 +5,7 @@ import { join } from 'node:path';
 const root = process.cwd();
 const required = [
   'public/index.html', 'public/styles.css', 'public/app.js', 'public/core.js',
+  'public/assets/cyber-fox.jfif', 'public/assets/cyber-network.jfif', 'public/assets/cyber-vortex.png',
   'api/app/[...path].js', 'functions/index.mjs', 'functions/routes.mjs',
   'functions/vercel-backend.mjs', 'functions/learning-catalog.mjs', 'db/schema.sql',
   'db/migrations/001_learning_progress.sql', 'package.json', 'vercel.json'

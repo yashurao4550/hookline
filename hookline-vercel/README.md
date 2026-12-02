@@ -1,12 +1,13 @@
 # Hookline
 
-Hookline is a phishing-awareness training lab. Learners inspect fictional email/SMS scenarios, identify signals, receive server-scored feedback, and track progress. The project preserves the original frontend/API contract while moving the backend to a Vercel Node.js Function backed by Neon Postgres.
+Hookline is a cybersecurity learning academy with guided paths in core security, networking, Linux, web security, cloud, digital forensics, defensive operations and human defense. Learners can pass server-verified knowledge checks, earn persistent XP and achievement badges, and practise message investigations in a safe fictional lab. The project preserves the existing frontend/API architecture and uses a Vercel Node.js Function backed by Neon Postgres.
 
 ## What is included
 
 - `public/` — deployable static frontend (Vercel serves this folder)
 - `api/app/[...path].js` — Vercel serverless API adapter
 - `functions/` — Hookline API, training engine, question bank and PostgreSQL adapter
+- `functions/learning-catalog.mjs` — server-owned learning paths, quiz answers, level thresholds and achievement rules
 - `db/schema.sql` — database schema; run this once in the Neon SQL Editor
 - `dev/` — mock server and automated validation
 

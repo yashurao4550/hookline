@@ -39,7 +39,11 @@ const PATHS = {
   bold: '<path d="M6 3.6h4.6a3.2 3.2 0 0 1 0 6.4H6zM6 10h5.2a3.2 3.2 0 0 1 0 6.4H6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   award: '<circle cx="10" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.5"/><path d="M7.2 11l-1 5.7 3.8-2 3.8 2-1-5.7" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   route: '<circle cx="5" cy="5" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="15" r="2" stroke="currentColor" stroke-width="1.5"/><path d="M7 5h3a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
-  book: '<path d="M3.2 4.2h4.5a2.3 2.3 0 0 1 2.3 2.3v9.3a2.2 2.2 0 0 0-2.2-2.2H3.2zM16.8 4.2h-4.5A2.3 2.3 0 0 0 10 6.5v9.3a2.2 2.2 0 0 1 2.2-2.2h4.6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>'
+  book: '<path d="M3.2 4.2h4.5a2.3 2.3 0 0 1 2.3 2.3v9.3a2.2 2.2 0 0 0-2.2-2.2H3.2zM16.8 4.2h-4.5A2.3 2.3 0 0 0 10 6.5v9.3a2.2 2.2 0 0 1 2.2-2.2h4.6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+  network: '<circle cx="10" cy="4.2" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="4.2" cy="14.8" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="15.8" cy="14.8" r="2" stroke="currentColor" stroke-width="1.5"/><path d="M9 6l-3.8 6.7M11 6l3.8 6.7M6.4 14.8h7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  terminal: '<rect x="2.6" y="3.4" width="14.8" height="13.2" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7l2.1 2-2.1 2M9.6 11h4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  code: '<path d="M7 5.2L2.8 10 7 14.8M13 5.2l4.2 4.8-4.2 4.8M11.4 3.8l-2.8 12.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  cloud: '<path d="M5.5 15.5h8a3.3 3.3 0 0 0 .5-6.6 4.5 4.5 0 0 0-8.7-1.2 3.9 3.9 0 0 0 .2 7.8z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'
 };
 
 export const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">${PATHS[name] || ''}</svg>`;
