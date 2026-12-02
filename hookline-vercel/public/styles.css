@@ -2522,8 +2522,8 @@ input,select,textarea { border-color:rgba(207,181,124,.24)!important; background
 
 /* Clear, balanced navigation and scroll-responsive ambient artwork. */
 .topbar {
-  margin-inline:calc(50% - 50vw);
-  padding-inline:calc(max(0px,(100vw - 1320px)/2) + clamp(18px,3vw,42px));
+  margin-inline:calc(50% - 50vw + var(--topbar-scrollbar-half,0px));
+  padding-inline:var(--topbar-gutter,clamp(18px,3vw,42px));
   display:grid;
   grid-template-columns:auto minmax(0,1fr) auto;
   align-items:center;

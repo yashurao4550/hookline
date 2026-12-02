@@ -2064,9 +2064,19 @@ function closeActionDialogs() {
 
 function bindBackdropParallax() {
   const artwork = document.querySelector('.sea-art');
+  const root = document.documentElement;
+  const updateViewportGutters = () => {
+    const viewportWidth = root.clientWidth;
+    const pageGutter = Math.max(0, (viewportWidth - 1320) / 2)
+      + Math.max(18, Math.min(42, window.innerWidth * 0.03));
+    const scrollbarHalf = Math.max(0, (window.innerWidth - viewportWidth) / 2);
+    root.style.setProperty('--topbar-gutter', `${pageGutter}px`);
+    root.style.setProperty('--topbar-scrollbar-half', `${scrollbarHalf}px`);
+  };
+  updateViewportGutters();
+  window.addEventListener('resize', updateViewportGutters, { passive: true });
   if (!artwork || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-  const root = document.documentElement;
   let frame = 0;
   const update = () => {
     frame = 0;
