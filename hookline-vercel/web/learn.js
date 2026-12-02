@@ -1,8 +1,8 @@
-import { $$, esc, icon, state, toast, meter, refreshMe, api, openModal, closeModal } from './core.js';
+import { $$, esc, icon, state, toast, meter, refreshMe, api, openModal, closeModal, fmtNumber } from './core.js';
 import { REELS, reelById, reelStageHtml, reelsSectionHtml } from './reels.js';
 
 /* ------------------------------------------------------------------ */
-/* Learn centre — a from-zero course on phishing                       */
+/* Cyber academy — verified paths plus a focused phishing deep dive    */
 /* ------------------------------------------------------------------ */
 
 export const LEARN_MODULES = [
@@ -16,7 +16,7 @@ export const LEARN_MODULES = [
 export function learnProgress() {
   const paths = state.learning?.paths || [];
   const done = paths.filter(path => path.isComplete);
-  return { done: done.length, total: paths.length || 8, ids: done.map(path => path.id) };
+  return { done: done.length, total: paths.length || 15, ids: done.map(path => path.id) };
 }
 
 function suggestedMode() {
@@ -285,29 +285,39 @@ export async function learnView() {
   reelState = { id: rec.reel.id, index: 0, playing: false };
   const done = new Set();
   const completedPaths = state.learning.paths.filter(path => path.isComplete).length;
-  const percent = Math.round((completedPaths / (state.learning.paths.length || 8)) * 100);
+  const percent = Math.round((completedPaths / (state.learning.paths.length || 15)) * 100);
   const profile = me?.profile;
   const suggestion = suggestedMode();
 
   view(`
   <section class="learn-hero">
     <div class="learn-hero-copy">
-      <p class="eyebrow">${icon('spark')} Learn centre</p>
-      <h1>Phishing, explained from zero.</h1>
-      <p class="lede">Follow guided learning paths, prove what you learned with a knowledge check, then practise in a safe investigation room.</p>
+      <p class="eyebrow">${icon('spark')} Hookline cyber academy</p>
+      <h1>Build real cyber skills.<br>One safe mission at a time.</h1>
+      <p class="lede">Explore networking, Linux, web security, cloud, forensics, defensive operations and digital safety. Every path is built from short, server-verified knowledge checks; message investigations are one part of a much bigger learning journey.</p>
       <div class="learn-hero-actions">
-        <button class="btn btn-primary btn-lg" type="button" data-goto="learn-paths">Explore learning paths${icon('arrowRight')}</button>
-        <button class="btn btn-ghost btn-lg" type="button" data-goto="learn-reels">${icon('eye')} Watch a reel</button>
-        <button class="btn btn-ghost btn-lg" type="button" data-learn-mode="${suggestion}">${icon('target')} Practise ${esc(modeLabel(suggestion))}</button>
+        <button class="btn btn-primary btn-lg" type="button" data-goto="learn-paths">Explore all ${state.learning.paths.length} paths${icon('arrowRight')}</button>
+        <button class="btn btn-ghost btn-lg" type="button" data-goto="learn-reels">${icon('eye')} Try a quick lesson</button>
+        <button class="btn btn-ghost btn-lg" type="button" data-learn-mode="${suggestion}">${icon('target')} Open the practice lab</button>
       </div>
-      ${profile ? `<p class="learn-personal">${icon('info')} ${profile.experience === 'new' || profile.trainedBefore === 'never' ? 'You told us you are starting fresh — begin with a Beginner path and pass its knowledge checks before trying the exam.' : profile.experience === 'confident' ? 'You told us you are confident — review message anatomy, then try Hard mode.' : 'Based on your answers, we suggest starting in Intermediate after a guided path.'}</p>` : `<p class="learn-personal">${icon('info')} No record yet — the learning paths are open. Create a profile to save verified progress, sessions and XP.</p>`}
+      ${profile ? `<p class="learn-personal">${icon('info')} ${profile.experience === 'new' || profile.trainedBefore === 'never' ? 'Start with a beginner path, learn the basics, then build toward hands-on investigations at your own pace.' : profile.experience === 'confident' ? 'Your profile suggests you are ready to explore intermediate paths and tougher investigations.' : 'Choose a path that interests you. Your verified progress and recommended practice update as you learn.'}</p>` : `<p class="learn-personal">${icon('info')} Browse every path without an account. Sign in to save verified progress, XP, levels and achievements.</p>`}
     </div>
     <div class="learn-hero-progress">
+      ${me?.progression ? `<div class="academy-rank">
+        <span class="badge-icon">${icon('award')}</span>
+        <span><small>Current rank</small><b>${esc(me.progression.level.title)}</b></span>
+        <strong>${fmtNumber(me.progression.xp)} XP</strong>
+      </div>` : `<div class="academy-rank academy-rank-guest"><span class="badge-icon">${icon('route')}</span><span><small>Your next step</small><b>Pick a learning path</b></span><strong>Earn XP</strong></div>`}
       ${meter(percent, 'cyan', `Course ${percent}% complete`)}
       <div class="learn-progress-line">
-        <b>${completedPaths} of ${state.learning.paths.length || 8} paths complete</b>
+        <b>${completedPaths} of ${state.learning.paths.length || 15} paths complete</b>
         <span>${percent}%</span>
       </div>
+      ${me?.progression ? `<div class="academy-mini-stats">
+        <span><b>${fmtNumber(me.progression.streak)}</b><small>day streak</small></span>
+        <span><b>${fmtNumber(me.progression.completedChallenges)}</b><small>labs done</small></span>
+        <span><b>${me.progression.achievements.filter(badge => badge.unlockedAt).length}</b><small>badges</small></span>
+      </div>` : ''}
       <ul class="learn-jump">
         ${LEARN_MODULES.map((module, index) => `
           <li>
@@ -325,6 +335,10 @@ export async function learnView() {
   ${coachHtml(rec)}
 
   ${reelsSectionHtml({ selected: reelState.id, seen: readReels(), recommended: rec.reel.id })}
+
+  <header class="section-heading learn-deep-dive" id="learn-phishing">
+    <div><p class="eyebrow">${icon('eye')} Focused skill track · Human defense</p><h2>Investigate messages without the guesswork.</h2><p class="muted">A deeper course on phishing signals, safe verification and incident response. It is one specialty inside the wider Cyber Academy.</p></div>
+  </header>
 
   <section class="learn-module" id="learn-basics">
     <header class="learn-head">
@@ -577,15 +591,30 @@ export async function learnView() {
 
   <section class="learn-outro">
     <div>
-      <p class="eyebrow">${icon('spark')} Theory done</p>
-      <h2>Now spot it in a real (fictional) inbox.</h2>
-      <p class="muted">Questions come in ${state.config?.sessionLength || 10}-question sessions, built fresh each time and never repeated within a session. Every answer comes with a full debrief. Your suggested start is ${esc(modeLabel(suggestion))}.</p>
+      <p class="eyebrow">${icon('spark')} Keep exploring</p>
+      <h2>Pick your next skill, then prove what you know.</h2>
+      <p class="muted">Complete a verified check to earn XP. Build a streak, move through the levels, collect achievement badges and come back to the safe message lab whenever you are ready to practise.</p>
     </div>
     <div class="learn-outro-actions">
-      <button class="btn btn-primary btn-lg" type="button" data-learn-mode="${suggestion}">Train in ${esc(modeLabel(suggestion))}${icon('arrowRight')}</button>
-      <a class="btn btn-ghost btn-lg" href="#/train">${icon('target')} All modes</a>
+      <button class="btn btn-primary btn-lg" type="button" data-goto="learn-paths">Choose another path${icon('arrowRight')}</button>
+      <a class="btn btn-ghost btn-lg" href="#/progress">${icon('award')} View levels &amp; badges</a>
     </div>
   </section>`);
+
+  const pathCards = $$('[data-path-category]', viewRoot());
+  const pathFilters = $$('[data-path-filter]', viewRoot());
+  for (const button of pathFilters) {
+    button.addEventListener('click', () => {
+      const selected = button.dataset.pathFilter;
+      for (const filter of pathFilters) {
+        filter.setAttribute('aria-pressed', String(filter === button));
+        filter.classList.toggle('is-active', filter === button);
+      }
+      for (const card of pathCards) {
+        card.hidden = selected !== 'all' && card.dataset.pathCategory !== selected;
+      }
+    });
+  }
 
   for (const button of $$('[data-goto]', viewRoot())) {
     button.addEventListener('click', () => {
@@ -630,39 +659,57 @@ function moduleFooter(id, done, last = false) {
 }
 
 function learningPathsHtml(catalog) {
-  const paths = catalog.paths || [];
+  const categoryOrder = { 'Core skills': 0, 'Blue team': 1, 'Human defense': 2 };
+  const paths = [...(catalog.paths || [])]
+    .sort((a, b) => (categoryOrder[a.category] ?? 3) - (categoryOrder[b.category] ?? 3));
+  const categories = [...new Set(paths.map(path => path.category || 'Other'))];
   if (!paths.length) {
-    return `<section class="path-section" id="learn-paths"><header class="section-heading"><p class="eyebrow">Guided curriculum</p><h2>Learning paths</h2></header><p class="muted">Learning paths are unavailable right now. Try again in a moment.</p></section>`;
+    return `<section class="path-section" id="learn-paths"><header class="section-heading"><p class="eyebrow">Guided curriculum</p><h2>Cybersecurity learning paths</h2></header><p class="muted">Learning paths are unavailable right now. Try again in a moment.</p></section>`;
   }
   return `<section class="path-section" id="learn-paths">
     <header class="section-heading">
-      <div><p class="eyebrow">${icon('route')} Guided curriculum</p><h2>Choose your next investigation skill.</h2><p class="muted">Each path combines short, verified learning tasks with a practical Hookline training room.</p></div>
+      <div><p class="eyebrow">${icon('route')} Guided curriculum</p><h2>Choose your next mission.</h2><p class="muted">Start with core skills, explore defensive security, or sharpen your human-defense instincts. Pass a server-checked quiz to earn XP and save progress.</p></div>
       <span class="chip chip-cyan">${paths.filter(path => path.isComplete).length}/${paths.length} complete</span>
     </header>
+    <div class="path-filter-row" role="group" aria-label="Filter learning paths">
+      <button class="path-filter is-active" type="button" data-path-filter="all" aria-pressed="true">All paths <span>${paths.length}</span></button>
+      ${categories.map(category => `<button class="path-filter" type="button" data-path-filter="${esc(category)}" aria-pressed="false">${esc(category)} <span>${paths.filter(path => (path.category || 'Other') === category).length}</span></button>`).join('')}
+    </div>
     <div class="learning-path-grid">
       ${paths.map((path, index) => `
-        <article class="learning-path-card ${path.isComplete ? 'is-complete' : ''}">
+        <article class="learning-path-card ${path.isComplete ? 'is-complete' : ''}" data-path-category="${esc(path.category || 'Other')}">
           <header class="learning-path-top">
-            <span class="path-index">${String(index + 1).padStart(2, '0')}</span>
+            <span class="path-index">${icon(path.icon || 'route')} <span>${String(index + 1).padStart(2, '0')}</span></span>
             <span class="chip chip-${path.isComplete ? 'mint' : 'blue'}">${path.isComplete ? 'Complete' : esc(path.difficulty)}</span>
           </header>
           <h3>${esc(path.title)}</h3>
           <p class="muted">${esc(path.description)}</p>
-          <div class="path-meta"><span>${icon('clock')} ${path.minutes} min</span><span>${path.completedTasks}/${path.taskCount} tasks</span></div>
+          <div class="path-meta"><span>${icon('clock')} ${path.minutes} min</span><span>${path.completedTasks}/${path.taskCount} steps</span></div>
           ${meter(path.progress, path.isComplete ? 'mint' : 'cyan', `${path.title}: ${path.progress}% complete`)}
           <ul class="path-objectives">${path.objectives.map(objective => `<li>${icon('check')} ${esc(objective)}</li>`).join('')}</ul>
+          <details class="path-study">
+            <summary><span class="path-study-mark">${icon('book')}</span><span><b>Study guide</b><small>${path.studyGuide.length} short lessons · key takeaways</small></span><span class="path-study-toggle">${icon('down')}</span></summary>
+            <div class="path-study-body">
+              ${path.studyGuide.map((lesson, lessonIndex) => `<article class="study-lesson">
+                <span class="study-lesson-index">${String(lessonIndex + 1).padStart(2, '0')}</span>
+                <div><h4>${esc(lesson.heading)}</h4><p>${esc(lesson.body)}</p><ul>${lesson.keyIdeas.map(idea => `<li>${icon('check')}<span>${esc(idea)}</span></li>`).join('')}</ul></div>
+              </article>`).join('')}
+              <p class="study-guide-footnote">${icon('spark')} Read the notes, then take the knowledge checks below. Explanations appear after every answer.</p>
+            </div>
+          </details>
+          <p class="path-xp-note">${icon('spark')} +25 XP per passed check · +50 XP for the completed path</p>
           <div class="path-tasks" aria-label="${esc(path.title)} modules">
             ${path.modules.map(module => `<div class="path-task ${module.completed ? 'is-done' : ''}">
-              <span class="path-task-mark">${module.completed ? icon('check') : icon('lock')}</span>
+              <span class="path-task-mark">${module.completed ? icon('check') : icon('book')}</span>
               <span><b>${esc(module.title)}</b><small>${esc(module.description)}</small></span>
               <button class="btn btn-ghost btn-sm" type="button" data-check-module="${esc(module.id)}">${module.completed ? 'Review' : 'Check'}</button>
             </div>`).join('')}
           </div>
-          <div class="path-task path-room-task ${path.challengeCompleted ? 'is-done' : ''}">
+          ${path.requiresChallengeRoom ? `<div class="path-task path-room-task ${path.challengeCompleted ? 'is-done' : ''}">
             <span class="path-task-mark">${icon(path.challengeCompleted ? 'check' : 'target')}</span>
-            <span><b>Investigation room</b><small>${path.challengeCompleted ? 'Completed · replay any time' : 'Inspect a themed fictional message, submit a verdict and review the debrief.'}</small></span>
+            <span><b>Message investigation</b><small>${path.challengeCompleted ? 'Completed · replay any time' : 'Inspect a fictional message, submit a verdict and review the debrief.'}</small></span>
             <button class="btn btn-primary btn-sm" type="button" data-path-room="${esc(path.id)}">${path.challengeCompleted ? 'Replay' : 'Start room'}</button>
-          </div>
+          </div>` : ''}
         </article>`).join('')}
     </div>
   </section>`;
@@ -708,10 +755,17 @@ function openModuleCheck(moduleId) {
         button.textContent = 'Try another answer';
         return;
       }
-      state.learning = await api('/api/learning');
-      toast(result.duplicate ? 'This knowledge check is already complete.' : 'Knowledge check passed. XP and progress saved.', 'success');
-      closeModal();
-      await learnView();
+      state.learning = await api('/api/learning').catch(() => state.learning);
+      feedback.textContent = `Correct. ${result.explanation}`;
+      form.classList.add('has-feedback', 'is-correct');
+      button.disabled = false;
+      button.type = 'button';
+      button.textContent = 'Continue learning';
+      toast(result.duplicate ? 'Knowledge check reviewed.' : 'Knowledge check passed. XP and progress saved.', 'success');
+      button.addEventListener('click', async () => {
+        closeModal();
+        await learnView();
+      }, { once: true });
     } catch (error) {
       feedback.textContent = error?.code === 'session_expired' ? 'Your login expired. Log in again to save progress.' : 'Progress could not be saved. Please try again.';
       button.disabled = false;

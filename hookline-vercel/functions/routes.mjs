@@ -1,6 +1,9 @@
 import { QUESTION_BANK, BANK_VERSION } from './question-bank.mjs';
 import { generateQuestions } from './generated-bank.mjs';
-import { ACHIEVEMENTS, LEARNING_MODULES, LEARNING_PATHS, LEVELS, levelFor } from './learning-catalog.mjs';
+import {
+  ACHIEVEMENTS, BLUE_TEAM_PATH_IDS, CORE_SKILL_PATH_IDS, LEARNING_MODULES,
+  LEARNING_PATHS, LEGACY_PATH_IDS, LEVELS, levelFor
+} from './learning-catalog.mjs';
 import {
   FAMILIES, DEFAULT_CONFIG, validateQuestion, renderQuestion, makeScope, scoreAnswer, publicMessage,
   revealOf, partsOf, pickQuestions, validateSettings, normalizeConfig, random,
@@ -475,7 +478,7 @@ export function application({ db, BackendError, rng = random }) {
   async function createSession(request) {
     const body = await input(request, 2048);
     if (!isUuid(body.sessionId)) fail('invalid_input', 400);
-    const challenge = body.challengeId === undefined ? null : LEARNING_PATHS.find(entry => entry.id === body.challengeId);
+    const challenge = body.challengeId === undefined ? null : LEARNING_PATHS.find(entry => entry.id === body.challengeId && entry.requiresChallengeRoom);
     if (body.challengeId !== undefined && !challenge) fail('invalid_input', 400);
     const modeId = body.mode === undefined ? (challenge?.mode || 'intermediate') : body.mode;
     const mode = MODES.find(entry => entry.id === modeId);
@@ -673,7 +676,8 @@ export function application({ db, BackendError, rng = random }) {
   function completedPathIds(moduleIds, challengeIds = []) {
     const done = new Set(moduleIds);
     const completedChallenges = new Set(challengeIds);
-    return LEARNING_PATHS.filter(path => path.modules.every(id => done.has(id)) && completedChallenges.has(path.id)).map(path => path.id);
+    return LEARNING_PATHS.filter(path => path.modules.every(id => done.has(id))
+      && (!path.requiresChallengeRoom || completedChallenges.has(path.id))).map(path => path.id);
   }
 
   async function evaluateAchievements(database, traineeId) {
@@ -688,6 +692,10 @@ export function application({ db, BackendError, rng = random }) {
     const completedSessions = sessions.filter(session => session.status === 'completed').length;
     const completedChallengeIds = sessions.filter(session => session.status === 'completed' && session.challenge_id).map(session => session.challenge_id);
     const completedPaths = completedPathIds(progress.map(row => row.module_id), completedChallengeIds);
+    const completedPathSet = new Set(completedPaths);
+    const legacyPaths = LEGACY_PATH_IDS.filter(id => completedPathSet.has(id));
+    const corePaths = CORE_SKILL_PATH_IDS.filter(id => completedPathSet.has(id));
+    const blueTeamPaths = BLUE_TEAM_PATH_IDS.filter(id => completedPathSet.has(id));
     const correctlySpottedPhish = answers.filter(row => row.risk === 'phish' && row.correct).length;
     const foundLink = answers.some(row => Array.isArray(row.results) && row.results.some(result => result.family === 'links' && result.found));
     const foundAuthoritySignals = answers.reduce((sum, row) => sum + (Array.isArray(row.results) ? row.results.filter(result => result.family === 'authority' && result.found).length : 0), 0);
@@ -703,7 +711,10 @@ export function application({ db, BackendError, rng = random }) {
       'first-module': progress.length >= 1,
       'first-path': completedPaths.length >= 1,
       'seven-day-streak': streakFrom(answers) >= 7,
-      'master-investigator': completedPaths.length >= LEARNING_PATHS.length
+      'master-investigator': legacyPaths.length >= LEGACY_PATH_IDS.length,
+      'core-explorer': corePaths.length >= 3,
+      'blue-team-analyst': blueTeamPaths.length >= BLUE_TEAM_PATH_IDS.length,
+      'academy-graduate': corePaths.length >= CORE_SKILL_PATH_IDS.length
     };
     for (const achievement of ACHIEVEMENTS) {
       if (conditions[achievement.id] && !unlocked.has(achievement.id)) await unlockAchievement(database, traineeId, achievement.id);
@@ -720,7 +731,7 @@ export function application({ db, BackendError, rng = random }) {
         if (session.challenge_id) {
           await addXp(database, traineeId, 'challenge-completed', session.challenge_id, 25);
           const path = LEARNING_PATHS.find(entry => entry.id === session.challenge_id);
-          if (path) {
+          if (path?.requiresChallengeRoom) {
             const modules = rows(await database.from('learning_progress').select('module_id').eq('trainee_id', traineeId).limit(LIMIT));
             const completed = new Set(modules.map(row => row.module_id));
             if (path.modules.every(moduleId => completed.has(moduleId))) await addXp(database, traineeId, 'path-completed', path.id, 50);
@@ -748,6 +759,9 @@ export function application({ db, BackendError, rng = random }) {
     const completedSessions = sessionRows.filter(row => row.status === 'completed').length;
     const completedChallengeIds = sessionRows.filter(row => row.status === 'completed' && row.challenge_id).map(row => row.challenge_id);
     const donePaths = new Set(completedPathIds([...completedModules], completedChallengeIds));
+    const legacyPaths = LEGACY_PATH_IDS.filter(id => donePaths.has(id));
+    const corePaths = CORE_SKILL_PATH_IDS.filter(id => donePaths.has(id));
+    const blueTeamPaths = BLUE_TEAM_PATH_IDS.filter(id => donePaths.has(id));
     const progressByAchievement = {
       'first-investigation': { value: Math.min(1, answerRows.length), total: 1 },
       'perfect-score': { value: Math.min(1, answerRows.filter(row => Number(row.score) === 100).length), total: 1 },
@@ -760,7 +774,10 @@ export function application({ db, BackendError, rng = random }) {
       'first-module': { value: Math.min(1, completedModules.size), total: 1 },
       'first-path': { value: Math.min(1, donePaths.size), total: 1 },
       'seven-day-streak': { value: Math.min(7, streakFrom(answerRows)), total: 7 },
-      'master-investigator': { value: donePaths.size, total: LEARNING_PATHS.length }
+      'master-investigator': { value: legacyPaths.length, total: LEGACY_PATH_IDS.length },
+      'core-explorer': { value: Math.min(3, corePaths.length), total: 3 },
+      'blue-team-analyst': { value: blueTeamPaths.length, total: BLUE_TEAM_PATH_IDS.length },
+      'academy-graduate': { value: corePaths.length, total: CORE_SKILL_PATH_IDS.length }
     };
     const achievements = achievementRows.map(row => ({
       id: row.id, name: row.name, description: row.description, icon: row.icon, xpReward: Number(row.xp_reward) || 0,
@@ -770,9 +787,9 @@ export function application({ db, BackendError, rng = random }) {
     const paths = LEARNING_PATHS.map(path => {
       const completedModulesForPath = path.modules.filter(id => completedModules.has(id)).length;
       const challengeCompleted = completedChallengeIds.includes(path.id);
-      const completed = completedModulesForPath + (challengeCompleted ? 1 : 0);
+      const completed = completedModulesForPath + (path.requiresChallengeRoom && challengeCompleted ? 1 : 0);
       return {
-        id: path.id, completed, total: path.modules.length + 1,
+        id: path.id, completed, total: path.modules.length + (path.requiresChallengeRoom ? 1 : 0),
         completedModules: completedModulesForPath, challengeCompleted,
         isComplete: donePaths.has(path.id)
       };
@@ -808,7 +825,7 @@ export function application({ db, BackendError, rng = random }) {
         completedModules: progress?.completedModules || 0,
         challengeCompleted: Boolean(progress?.challengeCompleted),
         completedTasks: progress?.completed || 0,
-        taskCount: progress?.total || path.modules.length + 1,
+        taskCount: progress?.total || path.modules.length + (path.requiresChallengeRoom ? 1 : 0),
         isComplete: Boolean(progress?.isComplete),
         progress: progress ? Math.round(progress.completed / progress.total * 100) : 0
       };
@@ -837,9 +854,11 @@ export function application({ db, BackendError, rng = random }) {
       ]);
       const done = new Set(progress.map(row => row.module_id));
       const completedChallenges = new Set(sessions.filter(session => session.status === 'completed' && session.challenge_id).map(session => session.challenge_id));
-      for (const path of LEARNING_PATHS) {
-        if (path.modules.every(id => done.has(id)) && completedChallenges.has(path.id)) await addXp(database, trainee.id, 'path-completed', path.id, 50);
-      }
+       for (const path of LEARNING_PATHS) {
+         if (path.modules.every(id => done.has(id)) && (!path.requiresChallengeRoom || completedChallenges.has(path.id))) {
+           await addXp(database, trainee.id, 'path-completed', path.id, 50);
+         }
+       }
       await evaluateAchievements(database, trainee.id);
       return { duplicate: inserted.length === 0 };
     });

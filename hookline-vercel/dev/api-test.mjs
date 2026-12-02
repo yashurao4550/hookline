@@ -125,10 +125,14 @@ ok('config seeds the bank', config.body.families.length === 6 && config.body.que
 ok('config departments', config.body.departments.length === 11 && config.body.sessionLength === 10);
 ok('config exposes modes', config.body.modes.length === 5 && config.body.modes.some(mode => mode.exam));
 const catalog = await call('GET', '/api/learning');
-ok('learning catalog exposes eight real paths', catalog.body.paths.length === 8 && catalog.body.paths.every(path => path.modules.length === 2));
+ok('learning catalog spans cyber domains', catalog.body.paths.length === 15
+  && ['Core skills', 'Blue team', 'Human defense'].every(category => catalog.body.paths.some(path => path.category === category))
+  && catalog.body.paths.every(path => path.modules.length === 2 && path.taskCount === path.modules.length + (path.requiresChallengeRoom ? 1 : 0)));
+ok('every learning path includes structured study material', catalog.body.paths.every(path => Array.isArray(path.studyGuide)
+  && path.studyGuide.length >= 2 && path.studyGuide.every(lesson => lesson.heading && lesson.body && lesson.keyIdeas?.length >= 2)));
 ok('learning quiz does not expose correct answers', catalog.body.modules.every(module => !Object.hasOwn(module, 'answer') && module.options.length === 3));
-ok('all learning modules are uniquely mapped to paths', catalog.body.modules.length === 16
-  && new Set(catalog.body.paths.flatMap(path => path.modules.map(module => module.id))).size === 16);
+ok('all learning modules are uniquely mapped to paths', catalog.body.modules.length === 30
+  && new Set(catalog.body.paths.flatMap(path => path.modules.map(module => module.id))).size === catalog.body.modules.length);
 
 ok('register needs a valid email', (await call('POST', '/api/auth/register', { displayName: 'A B', email: 'nope', department: 'IT', password: 'longenough' })).body.error === 'invalid_email');
 ok('register rejects an unknown department', (await call('POST', '/api/auth/register', { displayName: 'A B', email: 'a@b.example', department: 'Nope', password: 'longenough' })).body.error === 'invalid_department');
@@ -215,7 +219,8 @@ const wrongQuiz = await call('POST', '/api/learning/complete', { moduleId: 'safe
 ok('incorrect module check does not award progress', wrongQuiz.body.correct === false
   && !(await call('GET', '/api/learning', undefined, token)).body.modules.find(module => module.id === 'safe-reporting').completed);
 const passedQuiz = await call('POST', '/api/learning/complete', { moduleId: 'safe-reporting', choiceId: 'report' }, token);
-ok('correct module check persists verified progress', passedQuiz.body.completed && passedQuiz.body.progression.completedModules.includes('safe-reporting'));
+ok('correct module check persists verified progress and returns its explanation', passedQuiz.body.completed
+  && passedQuiz.body.explanation.length > 20 && passedQuiz.body.progression.completedModules.includes('safe-reporting'));
 const xpAfterQuiz = passedQuiz.body.progression.xp;
 ok('module and achievement XP are awarded once', xpAfterQuiz > xpBeforeQuiz);
 const repeatedQuiz = await call('POST', '/api/learning/complete', { moduleId: 'safe-reporting', choiceId: 'report' }, token);
@@ -225,6 +230,34 @@ ok('path requires both knowledge checks and its challenge room', finishPath.body
   && finishPath.body.progression.paths.find(path => path.id === 'fundamentals').challengeCompleted
   && finishPath.body.progression.achievements.some(item => item.id === 'first-path' && item.unlockedAt));
 ok('unearned master badge stays locked', !finishPath.body.progression.achievements.find(item => item.id === 'master-investigator').unlockedAt);
+
+await call('POST', '/api/learning/complete', { moduleId: 'network-packets', choiceId: 'piece' }, token);
+const networkPath = await call('POST', '/api/learning/complete', { moduleId: 'dns-and-https', choiceId: 'dns-tls' }, token);
+const networkProgress = networkPath.body.progression.paths.find(path => path.id === 'network-foundations');
+ok('core skill path completes from verified checks alone', networkProgress.isComplete
+  && networkProgress.completed === 2 && networkProgress.total === 2);
+ok('general skill paths cannot be launched as message rooms',
+  (await call('POST', '/api/sessions', { sessionId: crypto.randomUUID(), challengeId: 'network-foundations' }, token)).body.error === 'invalid_input');
+await call('POST', '/api/learning/complete', { moduleId: 'linux-files', choiceId: 'pwd' }, token);
+await call('POST', '/api/learning/complete', { moduleId: 'linux-permissions', choiceId: 'least' }, token);
+await call('POST', '/api/learning/complete', { moduleId: 'web-inputs', choiceId: 'validate' }, token);
+const webPath = await call('POST', '/api/learning/complete', { moduleId: 'web-sessions', choiceId: 'secure' }, token);
+ok('cross-domain badge unlocks from three verified core paths',
+  webPath.body.progression.achievements.some(item => item.id === 'core-explorer' && item.unlockedAt));
+let finalCorePath;
+for (const [moduleId, choiceId] of [
+  ['log-triage', 'events'], ['alert-triage', 'preserve'],
+  ['evidence-preservation', 'copy'], ['hash-integrity', 'same'],
+  ['cloud-identity', 'narrow'], ['cloud-storage', 'private'],
+  ['crypto-hashing', 'encrypt'], ['privacy-minimization', 'minimize']
+]) {
+  finalCorePath = await call('POST', '/api/learning/complete', { moduleId, choiceId }, token);
+}
+ok('blue-team badge unlocks after verified operations, forensics and cloud paths',
+  finalCorePath.body.progression.achievements.some(item => item.id === 'blue-team-analyst' && item.unlockedAt));
+ok('academy graduate badge unlocks after all seven verified core paths',
+  finalCorePath.body.progression.achievements.find(item => item.id === 'academy-graduate').progress.value === 7
+  && finalCorePath.body.progression.achievements.find(item => item.id === 'academy-graduate').unlockedAt);
 
 const secondId = crypto.randomUUID();
 await call('POST', '/api/sessions', { sessionId: secondId }, token);

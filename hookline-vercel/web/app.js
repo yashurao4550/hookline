@@ -4,7 +4,7 @@ import {
   fmtWhen, timeAgo, fmtDay, fmtNumber, pct, scoreTone, letterOf, fmtDuration,
   emptyState, loadingBlock, meter, clamp
 } from './core.js';
-import { renderMessage, partInfo, brandMark } from './message.js';
+import { renderMessage, partInfo } from './message.js';
 import { buildNotes, notesToText } from './notes.js';
 import { renderAdmin } from './admin.js';
 import { learnView, learnProgress, recommendFor } from './learn.js';
@@ -36,17 +36,24 @@ function statTile({ label, value, sub = '', iconName = 'chart', tone = 'cyan' })
 }
 
 function homeJourney(learning) {
-  const paths = learning?.paths?.slice(0, 3) || [];
+  const categoryOrder = { 'Core skills': 0, 'Blue team': 1, 'Human defense': 2 };
+  const paths = [...(learning?.paths || [])]
+    .sort((a, b) => (categoryOrder[a.category] ?? 3) - (categoryOrder[b.category] ?? 3))
+    .slice(0, 3);
   return `<section class="journey-preview">
     <div class="home-path-preview">
-      <header class="card-head"><div><p class="eyebrow">Guided learning</p><h2>Build skill one path at a time.</h2></div><a class="link-quiet" href="#/learn">All 8 paths${icon('arrowRight')}</a></header>
-      <div class="home-path-list">${paths.map(path => `<a class="home-path-item" href="#/learn"><span><b>${esc(path.title)}</b><small>${esc(path.difficulty)} · ${path.minutes} min</small></span><span class="home-path-progress">${meter(path.progress, path.isComplete ? 'mint' : 'cyan', `${path.title}: ${path.progress}%`)}<small>${path.progress}%</small></span></a>`).join('') || '<p class="muted">Explore eight guided learning paths in the Learn centre.</p>'}</div>
+      <header class="card-head"><div><p class="eyebrow">Cyber Academy</p><h2>Pick a skill. Build it step by step.</h2></div><a class="link-quiet" href="#/learn">All ${learning?.paths?.length || 15} paths${icon('arrowRight')}</a></header>
+      <div class="home-path-list">${paths.map(path => `<a class="home-path-item" href="#/learn"><span><b>${esc(path.title)}</b><small>${esc(path.category)} · ${esc(path.difficulty)} · ${path.minutes} min</small></span><span class="home-path-progress">${meter(path.progress, path.isComplete ? 'mint' : 'cyan', `${path.title}: ${path.progress}%`)}<small>${path.progress}%</small></span></a>`).join('') || '<p class="muted">Explore safe, guided cybersecurity paths in the academy.</p>'}</div>
     </div>
     <article class="challenge-preview">
-      <p class="eyebrow">${icon('search')} Investigation room</p>
-      <h2>Practise in a fictional inbox.</h2>
-      <div class="preview-message"><small>SIMULATED MESSAGE · NO LINKS OPEN</small><b>From: campus-updates@notices.example</b><span>Subject: Review a new message request</span><p>Inspect the sender, message details and destination clues. Then submit a verdict and review the explanation.</p></div>
-      <a class="btn btn-primary btn-sm" href="#/train">Enter the training lab${icon('arrowRight')}</a>
+      <p class="eyebrow">${icon('target')} Learn · practise · level up</p>
+      <h2>A full cyber-learning loop.</h2>
+      <ul class="academy-loop">
+        <li><span>01</span><b>Choose a learning path</b><small>Networking, Linux, web security and more.</small></li>
+        <li><span>02</span><b>Pass a verified check</b><small>Earn XP for what you actually know.</small></li>
+        <li><span>03</span><b>Grow your rank</b><small>Build streaks and unlock achievement badges.</small></li>
+      </ul>
+      <div class="challenge-preview-actions"><a class="btn btn-primary btn-sm" href="#/learn">Explore the academy${icon('arrowRight')}</a><a class="link-quiet" href="#/train">Try the message lab</a></div>
     </article>
   </section>`;
 }
@@ -298,11 +305,11 @@ async function homeView() {
     api('/api/learning').catch(() => null)
   ]);
   if (learning) state.learning = learning;
-  const config = state.config || { sessionLength: 10, hintPenalty: 10 };
   const record = me?.record;
   const active = me?.activeSession;
   const top = board?.people?.slice(0, 5) || [];
   const lesson = learnProgress();
+  const pathCount = learning?.paths?.length || me?.progression?.paths?.length || 15;
   const lessonPercent = Math.round((lesson.done / lesson.total) * 100);
   const unlockedBadges = me?.progression?.achievements?.filter(badge => badge.unlockedAt).slice(0, 3) || [];
   const suggestion = suggestedModeFor(me?.profile);
@@ -312,28 +319,35 @@ async function homeView() {
   const remaining = Math.max(0, goal - today);
   const goalMet = today >= goal;
   const goalPercent = Math.min(100, Math.round((today / goal) * 100));
-  const brandStrip = `
-  <div class="brand-strip" aria-label="Brands used in fictional training messages">
-    <span class="brand-strip-label">Fictional messages, familiar names</span>
-    <div class="brand-strip-row">
-      ${['Microsoft 365', 'Google Workspace', 'PayPal', 'DocuSign', 'DHL Express', 'HSBC', 'Slack', 'Royal Mail', 'Adobe', 'Workday'].map(name => `<span class="brand-chip">${brandMark(name)}<span>${esc(name)}</span></span>`).join('')}
+  const capabilityStrip = `
+  <div class="academy-capabilities" aria-label="Cybersecurity learning topics">
+    <span class="brand-strip-label">One academy · many ways to get cyber-ready</span>
+    <div class="academy-capability-row">
+      <a href="#/learn"><span>${icon('network')}</span>Networks</a>
+      <a href="#/learn"><span>${icon('terminal')}</span>Linux</a>
+      <a href="#/learn"><span>${icon('code')}</span>Web security</a>
+      <a href="#/learn"><span>${icon('shield')}</span>Blue team</a>
+      <a href="#/learn"><span>${icon('search')}</span>Forensics</a>
+      <a href="#/learn"><span>${icon('eye')}</span>Human defense</a>
     </div>
   </div>`;
 
   view.innerHTML = `
   <section class="hero">
+    <img class="hero-art hero-network" src="./assets/cyber-network.jfif" alt="" aria-hidden="true" fetchpriority="low">
+    <img class="hero-art hero-fox" src="./assets/cyber-fox-emblem.svg" alt="" aria-hidden="true" fetchpriority="low">
     <div class="hero-copy">
-      <p class="eyebrow">${icon('spark')} Phishing awareness lab</p>
-      <h1>Think before you click.<br>Investigate before you trust.</h1>
-      <p class="lede">${me?.profile?.experience === 'new' || me?.profile?.trainedBefore === 'never' ? `Start with a guided <a class="link-inline" href="#/learn">learning path</a>, then practise with ${config.sessionLength} fictional messages and a clear debrief after every answer.` : `Build practical phishing-awareness skills with guided paths, fictional message investigations and server-scored feedback. Every message is simulated; every answer helps you learn.`}</p>
+      <p class="eyebrow">${icon('spark')} Hookline · Cybersecurity Academy</p>
+      <h1>Learn cyber security.<br>Level up for real.</h1>
+      <p class="lede">${me?.profile?.experience === 'new' || me?.profile?.trainedBefore === 'never' ? `Start from the fundamentals, then explore networking, Linux, web security, digital forensics and more. Learn at your own pace, earn XP for verified progress, and practise safely.` : `Build skills across digital safety, networks, Linux, application security, cloud and defensive operations. Earn XP, climb levels, unlock badges and practise in safe, fictional labs.`}</p>
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="${me ? '#/train' : '#/register'}">${active ? 'Resume your session' : me ? `Train in ${esc(modeOf(suggestion).label)}` : 'Start learning'}${icon('arrowRight')}</a>
-        <a class="btn btn-ghost btn-lg" href="#/learn">${icon('eye')} Explore learning paths${lesson.done ? ` · ${lesson.done}/${lesson.total}` : ''}</a>
+        <a class="btn btn-primary btn-lg" href="#/learn">${icon('route')} Explore the academy${lesson.done ? ` · ${lesson.done}/${lesson.total}` : ''}${icon('arrowRight')}</a>
+        <a class="btn btn-ghost btn-lg" href="${me ? '#/train' : '#/login'}">${icon('target')} ${active ? 'Resume your lab' : me ? 'Try a practice lab' : 'Log in to practice'}</a>
       </div>
       <div class="hero-steps">
-        <span><b>1</b>Learn the patterns</span>
-        <span><b>2</b>Inspect the parts</span>
-        <span><b>3</b>Keep the notes</span>
+        <span><b>1</b>Learn new skills</span>
+        <span><b>2</b>Practice safely</span>
+        <span><b>3</b>Earn XP &amp; badges</span>
       </div>
     </div>
     <div class="hero-panel">
@@ -341,7 +355,7 @@ async function homeView() {
         <div class="hero-ring">
           ${ring(record.accuracy, 'cyan')}
           <div>
-            <p class="eyebrow">Your accuracy</p>
+            <p class="eyebrow">Investigation accuracy</p>
             <p class="hero-ring-name">${esc(me.profile.displayName)}</p>
             <p class="muted">${esc(me.progression?.level.title || 'Beginner')} · ${fmtNumber(me.progression?.xp || 0)} XP</p>
           </div>
@@ -350,7 +364,7 @@ async function homeView() {
           <div><span>Daily goal</span><b>${today} of ${goal} answers</b></div>
           <div><span>Streak</span><b>${me.streak} day${me.streak === 1 ? '' : 's'}</b></div>
           <div><span>Team rank</span><b>${record.rank ? `#${record.rank} of ${record.rankedCount}` : 'Unranked'}</b></div>
-          <div><span>Learning paths</span><b>${me.progression?.completedPaths || 0} of 8 complete</b></div>
+          <div><span>Academy paths</span><b>${me.progression?.completedPaths || 0} of ${pathCount} complete</b></div>
         </div>
         ${active ? `<a class="resume-strip" href="#/session/${active.id}">
           <span class="resume-dot"></span>
@@ -360,16 +374,16 @@ async function homeView() {
       ` : `
         <div class="hero-guest">
           <span class="hero-guest-ico">${icon('shield')}</span>
-          <h2>Log in or create an account</h2>
-          <p>Create a learner profile to save your verified path progress, training sessions, XP, streak and achievements across devices.</p>
-          <a class="btn btn-primary" href="#/register">Create an account${icon('arrowRight')}</a>
+          <h2>Your cyber journey starts here.</h2>
+          <p>Browse every learning path, then create a free learner profile to save verified progress, earn XP, build levels and collect achievements across devices.</p>
+          <a class="btn btn-primary" href="#/register">Join the academy${icon('arrowRight')}</a>
           <a class="link-inline" href="#/login">I already have an account</a>
         </div>
       `}
     </div>
   </section>
 
-  ${brandStrip}
+  ${capabilityStrip}
 
   ${homeJourney(learning)}
 
@@ -515,9 +529,9 @@ async function trainView() {
 
   view.innerHTML = `
   <section class="page-head">
-    <p class="eyebrow">${icon('shield')} Ready room</p>
+    <p class="eyebrow">${icon('eye')} Safe practice lab</p>
     <h1>Good to see you, ${esc(firstNameOf(me.profile.displayName))}.</h1>
-    <p class="lede">Pick a level, then work through ${config.sessionLength} questions. Every session builds new messages — real-world names, lookalike domains, legitimate lookalikes — and never repeats within a session. Every past session stays in your record.</p>
+    <p class="lede">This lab focuses on investigating fictional email and text messages: inspect the clues, make a call and learn from the debrief. For networking, Linux, web security, forensics and more, explore the verified paths in the <a class="link-inline" href="#/learn">Cyber Academy</a>.</p>
   </section>
 
   ${trainingPath ? `<section class="challenge-room card">
@@ -571,11 +585,11 @@ async function trainView() {
 
   <section class="card mode-picker">
     <header class="card-head">
-      <h2>${icon('target')} Choose your level</h2>
+      <h2>${icon('target')} Choose your difficulty</h2>
       <span class="chip chip-cyan">${esc(modeOf(suggestion).label)} suggested</span>
     </header>
     <p class="muted">Easy to Insane changes difficulty, hints and penalties. The exam is a timed-feel test with no hints and a ${modeOf('exam').passMark || 70}% pass mark; explanations unlock at the end.</p>
-    <div class="mode-grid" role="group" aria-label="Training level">
+    <div class="mode-grid" role="group" aria-label="Training difficulty">
       ${modes.map(mode => `
         <button class="mode-card ${mode.id === selected.id ? 'is-on' : ''}" type="button" data-mode="${esc(mode.id)}" aria-pressed="${mode.id === selected.id}">
           <span class="mode-top"><b>${esc(mode.label)}</b><span class="mode-kicker">${esc(mode.kicker)}</span></span>
@@ -597,10 +611,10 @@ async function trainView() {
 
   <section class="train-grid">
     <article class="card learn-banner">
-      <header class="card-head"><h2>${icon('eye')} Build your foundation</h2><span class="chip chip-blue">${lesson.done}/${lesson.total} paths</span></header>
-      <p class="muted">Eight guided paths cover fundamentals, phishing, message investigation, social engineering, suspicious links, credentials, malware and advanced analysis. Verified knowledge checks save your actual progress.</p>
+      <header class="card-head"><h2>${icon('route')} Cyber Academy</h2><span class="chip chip-blue">${lesson.done}/${lesson.total} paths</span></header>
+      <p class="muted">Explore ${state.learning?.paths?.length || lesson.total} guided paths across core cyber skills, defensive security and human defense. Pass server-verified knowledge checks to save progress and earn XP.</p>
       ${meter(Math.round((lesson.done / lesson.total) * 100), 'cyan', 'Course progress')}
-      <a class="btn btn-primary" href="#/learn">${lesson.done ? 'Continue learning' : 'Explore learning paths'}${icon('arrowRight')}</a>
+      <a class="btn btn-primary" href="#/learn">${lesson.done ? 'Continue learning' : 'Explore the academy'}${icon('arrowRight')}</a>
     </article>
 
     <article class="card">
@@ -1629,6 +1643,8 @@ async function progressView() {
   const unlocked = progression.achievements.filter(achievement => achievement.unlockedAt);
   const recent = [...unlocked].sort((a, b) => String(b.unlockedAt).localeCompare(String(a.unlockedAt))).slice(0, 4);
   const paths = learning?.paths || [];
+  const completedLearningPaths = paths.filter(path => path.isComplete);
+  const graduateBadge = progression.achievements.find(achievement => achievement.id === 'academy-graduate');
   const completePercent = Math.round((unlocked.length / Math.max(1, progression.achievements.length)) * 100);
 
   view.innerHTML = `
@@ -1641,7 +1657,7 @@ async function progressView() {
   <section class="progression-banner progression-banner-large">
     <div class="progression-rank"><span class="badge-icon">${icon('award')}</span><div><small>Level ${progression.level.level}</small><b>${esc(progression.level.title)}</b><span>${fmtNumber(progression.xp)} total XP</span></div></div>
     <div class="progression-track"><div class="progression-track-head"><b>${progression.level.nextLevelXp ? `${fmtNumber(progression.level.nextLevelXp - progression.xp)} XP to ${esc(learning?.levels?.find(level => level.level === progression.level.nextLevel)?.title || 'next level')}` : 'Highest level'}</b><span>${progression.level.progress}%</span></div>${meter(progression.level.progress, 'cyan', `Level ${progression.level.level} progress`)}</div>
-    <div class="progression-stats"><span><b>${progression.completedChallenges}</b><small>sessions</small></span><span><b>${progression.completedPaths}/8</b><small>paths</small></span><span><b>${progression.streak}</b><small>day streak</small></span></div>
+    <div class="progression-stats"><span><b>${progression.completedChallenges}</b><small>sessions</small></span><span><b>${progression.completedPaths}/${progression.paths.length}</b><small>paths</small></span><span><b>${progression.streak}</b><small>day streak</small></span></div>
   </section>
 
   <section class="two-col progress-overview">
@@ -1660,6 +1676,23 @@ async function progressView() {
   <section class="card path-progress-card">
     <header class="card-head"><div><p class="eyebrow">Learning paths</p><h2>Progress is saved after a knowledge check.</h2></div><a class="link-quiet" href="#/learn">Open all paths${icon('arrowRight')}</a></header>
     ${paths.length ? `<div class="path-progress-list">${paths.map(path => `<div class="path-progress-row ${path.isComplete ? 'is-complete' : ''}"><span class="path-progress-mark">${icon(path.isComplete ? 'check' : 'route')}</span><span><b>${esc(path.title)}</b><small>${path.completedModules} of ${path.modules.length} verified modules · ${esc(path.difficulty)}</small></span><span class="path-progress-meter">${meter(path.progress, path.isComplete ? 'mint' : 'cyan', `${path.title}: ${path.progress}%`)}</span><strong>${path.progress}%</strong><a class="btn btn-ghost btn-sm" href="#/learn">${path.isComplete ? 'Review' : 'Continue'}</a></div>`).join('')}</div>` : '<p class="muted">Learning path progress is unavailable right now.</p>'}
+  </section>
+
+  <section class="card certificate-cabinet">
+    <header class="card-head"><div><p class="eyebrow">${icon('award')} Certificate vault</p><h2>Turn verified progress into a certificate.</h2></div><span class="chip chip-cyan">${completedLearningPaths.length + (graduateBadge?.unlockedAt ? 1 : 0)} earned</span></header>
+    <p class="certificate-note">Certificates unlock from server-verified path completion. Open one to print it or save a PDF. Hookline certificates recognize course completion; they are not professional licenses or third-party accreditation.</p>
+    <div class="certificate-grid">
+      ${completedLearningPaths.length ? completedLearningPaths.map(path => `<article class="certificate-card is-earned">
+        <span class="certificate-emblem">${icon(path.icon || 'award')}</span>
+        <span class="certificate-copy"><small>COURSE CERTIFICATE</small><b>${esc(path.title)}</b><span>Verified path complete · ${esc(path.difficulty)}</span></span>
+        <button class="btn btn-primary btn-sm" type="button" data-print-certificate="${esc(path.id)}">${icon('print')} View / print</button>
+      </article>`).join('') : `<div class="certificate-empty"><span class="certificate-emblem">${icon('lock')}</span><span><b>Your first certificate is waiting.</b><small>Complete any learning path to unlock a printable certificate here.</small></span><a class="btn btn-ghost btn-sm" href="#/learn">Choose a path${icon('arrowRight')}</a></div>`}
+      <article class="certificate-card certificate-graduate ${graduateBadge?.unlockedAt ? 'is-earned' : 'is-locked'}">
+        <span class="certificate-emblem">${icon(graduateBadge?.unlockedAt ? 'award' : 'lock')}</span>
+        <span class="certificate-copy"><small>ACADEMY MILESTONE</small><b>Cybersecurity Academy Graduate</b><span>${graduateBadge?.unlockedAt ? 'All seven core skill paths verified' : `${graduateBadge?.progress?.value || 0} of 7 core skill paths complete`}</span></span>
+        ${graduateBadge?.unlockedAt ? `<button class="btn btn-primary btn-sm" type="button" data-print-certificate="academy-graduate">${icon('print')} View / print</button>` : `<span class="certificate-lock-note">${icon('lock')} Keep learning</span>`}
+      </article>
+    </div>
   </section>
 
   <section class="card badge-cabinet">
@@ -1683,6 +1716,73 @@ async function progressView() {
     <header class="card-head"><h2>${icon('clock')} Recent activity</h2><a class="link-quiet" href="#/profile">Full training history${icon('arrowRight')}</a></header>
     ${me.sessions.length ? `<ul class="session-list">${me.sessions.slice(0, 5).map(session => `<li><a href="${sessionLink(session)}"><span class="session-date"><b>${esc(fmtWhen(session.createdAt))}</b><small>${esc(timeAgo(session.createdAt))} · ${esc(modeOf(session.mode).label)}</small></span><span class="session-status chip chip-${session.status === 'completed' ? 'mint' : session.status === 'abandoned' ? 'warn' : 'blue'}">${session.status.replace('_', ' ')}</span><span class="session-score">${session.status === 'completed' ? `${session.avgScore} pts` : `${session.answered}/${session.total}`}</span>${icon('arrowRight')}</a></li>`).join('')}</ul>` : '<p class="muted">Your first completed investigation will appear here.</p>'}
   </section>`;
+
+  for (const button of $$('[data-print-certificate]', view)) {
+    button.addEventListener('click', () => {
+      const certificateId = button.dataset.printCertificate;
+      const path = completedLearningPaths.find(item => item.id === certificateId);
+      if (path) {
+        openCompletionCertificate(me.profile.displayName, path.title, path.difficulty);
+      } else if (certificateId === 'academy-graduate' && graduateBadge?.unlockedAt) {
+        openCompletionCertificate(me.profile.displayName, 'Cybersecurity Academy Graduate', 'All seven core skill paths');
+      } else {
+        toast('That certificate is not unlocked yet.', 'info');
+      }
+    });
+  }
+}
+
+function openCompletionCertificate(learnerName, courseName, detail) {
+  const certificateWindow = window.open('', '_blank', 'popup,width=1100,height=780');
+  if (!certificateWindow) {
+    toast('Allow pop-ups to open your certificate, then try again.', 'info');
+    return;
+  }
+  certificateWindow.opener = null;
+  const issued = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
+  const serial = `HL-${newId().replaceAll('-', '').slice(0, 10).toUpperCase()}`;
+  const completionText = detail.startsWith('All seven')
+    ? 'for completing all seven verified core skill paths'
+    : 'for successfully completing the verified Hookline learning path';
+  certificateWindow.document.open();
+  certificateWindow.document.write(`<!doctype html>
+    <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Hookline Certificate — ${esc(courseName)}</title>
+    <style>
+      *{box-sizing:border-box}html{background:#080807;color:#f7f2e8;font-family:Inter,"Segoe UI",system-ui,sans-serif}
+      body{margin:0;min-height:100vh;padding:38px 18px 80px;background:radial-gradient(ellipse at 50% 0%,rgba(216,165,74,.16),transparent 62%),#080807}
+      .certificate{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;isolation:isolate;overflow:hidden;width:min(1120px,100%);min-height:650px;margin:0 auto;padding:65px 8%;text-align:center;border:1px solid #8d6a32;background:radial-gradient(ellipse at 50% 45%,rgba(194,146,65,.10),transparent 57%),linear-gradient(145deg,#15130e,#0b0a08 72%);box-shadow:0 32px 90px #000}
+      .certificate:before,.certificate:after{content:"";position:absolute;inset:16px;z-index:-1;border:1px solid rgba(226,188,112,.38);pointer-events:none}
+      .certificate:after{inset:25px;border-color:rgba(226,188,112,.12)}
+      .seal{display:grid;place-items:center;width:58px;height:58px;margin-bottom:22px;border:1px solid #c9a45e;border-radius:50%;color:#f0ce8b;font:700 1rem Georgia,serif;letter-spacing:.12em;box-shadow:0 0 38px rgba(220,171,79,.18)}
+      .brand{color:#d8b673;font-size:.72rem;font-weight:750;letter-spacing:.24em;text-transform:uppercase}
+      h1{margin:19px 0 10px;color:#f5dfb1;font:500 clamp(2.5rem,6vw,4.4rem)/1.05 Georgia,"Times New Roman",serif;letter-spacing:-.035em}
+      .eyebrow{margin-top:22px;color:#a99d83;font-size:.72rem;letter-spacing:.24em;text-transform:uppercase}
+      .learner{margin:14px 0 10px;color:#fff8e9;font:500 clamp(1.8rem,4vw,3rem) Georgia,"Times New Roman",serif}
+      .statement{max-width:650px;color:#c8c0b1;font-size:1rem;line-height:1.8}
+      .course{margin:22px 0 4px;color:#e9c879;font-size:clamp(1.1rem,2.6vw,1.65rem);font-weight:650}
+      .detail{color:#a69d8c;font-size:.82rem}
+      .signature-row{display:flex;justify-content:center;gap:80px;width:min(650px,100%);margin-top:54px}
+      .signature{min-width:190px;padding-top:10px;border-top:1px solid rgba(222,188,122,.5);color:#b8ad98;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
+      .serial{position:absolute;right:38px;bottom:31px;color:#7e7668;font: .64rem ui-monospace,monospace;letter-spacing:.08em}
+      .toolbar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;padding:13px;background:rgba(8,8,7,.88);backdrop-filter:blur(12px)}
+      .toolbar button{padding:11px 20px;border:1px solid #d3ad64;border-radius:9px;color:#191307;background:linear-gradient(135deg,#f2d48f,#c89842);font:700 .85rem/1.2 Inter,"Segoe UI",system-ui,sans-serif;cursor:pointer}
+      .toolbar button:hover{filter:brightness(1.08)}
+      @media print{@page{size:A4 landscape;margin:0}html,body{width:297mm;height:210mm;min-height:0;padding:0;background:#080807!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.certificate{width:297mm;height:210mm;min-height:0;margin:0;border:0;box-shadow:none}.toolbar{display:none}.serial{bottom:25px}}
+      @media(max-width:620px){.certificate{min-height:600px;padding:58px 9%}.signature-row{gap:22px}.signature{min-width:0;flex:1}.serial{right:28px}}
+    </style></head><body>
+    <main class="certificate">
+      <span class="seal">HL</span><span class="brand">Hookline · Cybersecurity Academy</span>
+      <p class="eyebrow">Certificate of completion</p>
+      <p class="statement">This certificate is presented to</p><h1 class="learner">${esc(learnerName)}</h1>
+      <p class="statement">${esc(completionText)}</p>
+      <p class="course">${esc(courseName)}</p><p class="detail">${esc(detail)} · Study material and knowledge checks</p>
+      <div class="signature-row"><span class="signature">Issued ${esc(issued)}</span><span class="signature">Hookline Academy</span></div>
+      <span class="serial">${esc(serial)}</span>
+    </main>
+    <div class="toolbar"><button type="button" onclick="window.print()">Print / save as PDF</button></div>
+    </body></html>`);
+  certificateWindow.document.close();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1962,6 +2062,38 @@ function closeActionDialogs() {
   if (hint?.open) hint.close();
 }
 
+function bindBackdropParallax() {
+  const artwork = document.querySelector('.sea-art');
+  const root = document.documentElement;
+  const updateViewportGutters = () => {
+    const viewportWidth = root.clientWidth;
+    const pageGutter = Math.max(0, (viewportWidth - 1320) / 2)
+      + Math.max(18, Math.min(42, window.innerWidth * 0.03));
+    const scrollbarHalf = Math.max(0, (window.innerWidth - viewportWidth) / 2);
+    root.style.setProperty('--topbar-gutter', `${pageGutter}px`);
+    root.style.setProperty('--topbar-scrollbar-half', `${scrollbarHalf}px`);
+  };
+  updateViewportGutters();
+  window.addEventListener('resize', updateViewportGutters, { passive: true });
+  if ('ResizeObserver' in window) {
+    const viewportObserver = new ResizeObserver(updateViewportGutters);
+    viewportObserver.observe(root);
+  }
+  if (!artwork || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  let frame = 0;
+  const update = () => {
+    frame = 0;
+    const distance = Math.max(0, window.scrollY || 0);
+    root.style.setProperty('--network-scroll-offset', `${Math.min(distance * 0.14, 360)}px`);
+    root.style.setProperty('--fox-scroll-offset', `${Math.min(distance * 0.055, 150)}px`);
+  };
+  window.addEventListener('scroll', () => {
+    if (!frame) frame = window.requestAnimationFrame(update);
+  }, { passive: true });
+  update();
+}
+
 /* ------------------------------------------------------------------ */
 /* Start                                                               */
 /* ------------------------------------------------------------------ */
@@ -1975,6 +2107,7 @@ async function boot() {
   $('#hint').addEventListener('close', () => {
     $('#flip-card').classList.remove('is-revealed');
   });
+  bindBackdropParallax();
   window.addEventListener('hashchange', route);
   window.addEventListener('online', () => toast('Back online.', 'success'));
   bindAccountMenu();
